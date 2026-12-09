@@ -1,0 +1,11 @@
+repos:
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.15.1
+    hooks:
+      - id: ruff-format
+      - id: ruff-check
+        args: [--fix]
+
+# mypy is run in each package's folder (`cd soundexplorer && mypy`), where its
+# settings are.

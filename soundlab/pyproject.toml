@@ -1,0 +1,112 @@
+[project]
+name = "soundlab"
+version = "0.1.0"
+description = "Tools for bioacoustics on top of soundexplorer: finding and annotating sounds in recordings"
+readme = "README.md"
+authors = [{name="Gabriël Beckers"}]
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Education",
+    "Topic :: Multimedia :: Sound/Audio :: Analysis",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
+
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.20",
+    # From GitHub until they are on PyPI.
+    "sound[sidecar,sndfile] @ git+https://github.com/gbeckers/sound",
+    "soundexplorer @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundexplorer",
+]
+
+[project.optional-dependencies]
+test = ["pytest-cov>=3.0"]
+dev = [
+    "ruff>=0.15",
+    "mypy>=1.11",
+    "pre-commit>=3.7",
+    "pytest-cov>=3.0",
+]
+
+[project.gui-scripts]
+soundlab = "soundlab._launch:lab"
+
+[project.urls]
+Homepage = "https://github.com/gbeckers/soundexplorer"
+Issues = "https://github.com/gbeckers/soundexplorer/issues"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+src = ["src"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "B",    # flake8-bugbear
+    "UP",   # pyupgrade
+    "SIM",  # flake8-simplify
+    "RUF",  # ruff-specific
+]
+ignore = [
+    "E501",   # line too long — formatter handles most cases
+    "RUF001", # ambiguous unicode in string — en dashes and × in shown text
+    "RUF002", # ambiguous unicode in docstring — false-positives on math (×, ′, etc.)
+    "RUF003", # ambiguous unicode in comment — same
+    "RUF005", # collection-literal-concatenation — `a + (b,)` is fine
+    "RUF059", # unused-unpacked-variable — common in tests/sample code
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["sound", "soundexplorer", "soundlab"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B", "SIM", "E402"]  # importorskip and looser test style
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+strict_optional = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+warn_unreachable = true
+disallow_untyped_defs = false  # ratchet up later
+check_untyped_defs = true
+no_implicit_optional = true
+
+[[tool.mypy.overrides]]
+module = ["soundfile", "yaml", "PySide6.*", "ruamel.*"]
+ignore_missing_imports = true
+
+# sound and soundexplorer have type hints but no py.typed marker yet.
+[[tool.mypy.overrides]]
+module = ["sound", "sound.*", "soundexplorer", "soundexplorer.*"]
+follow_untyped_imports = true
+
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disallow_untyped_defs = false
+check_untyped_defs = false

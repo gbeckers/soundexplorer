@@ -1,0 +1,2 @@
+# For files outside the two packages (docs): the rules of soundexplorer.
+extend = "soundexplorer/pyproject.toml"
