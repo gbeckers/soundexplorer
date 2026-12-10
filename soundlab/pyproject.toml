@@ -1,6 +1,6 @@
 [project]
 name = "soundlab"
-version = "0.1.0"
+version = "0.2.0"
 description = "Tools for bioacoustics on top of soundexplorer: finding and annotating sounds in recordings"
 readme = "README.md"
 authors = [{name="Gabriël Beckers"}]
@@ -100,11 +100,6 @@ no_implicit_optional = true
 [[tool.mypy.overrides]]
 module = ["soundfile", "yaml", "PySide6.*", "ruamel.*"]
 ignore_missing_imports = true
-
-# sound and soundexplorer have type hints but no py.typed marker yet.
-[[tool.mypy.overrides]]
-module = ["sound", "sound.*", "soundexplorer", "soundexplorer.*"]
-follow_untyped_imports = true
 
 [[tool.mypy.overrides]]
 module = ["tests.*"]

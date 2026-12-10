@@ -421,7 +421,7 @@ class EditorPanel(QWidget):
             del self._draft.segments[row]
         self._segments_changed()
 
-    def move(self, row: int, delta: int) -> int:
+    def move_segment(self, row: int, delta: int) -> int:
         """Move a segment ``delta`` places; returns its new index."""
         target = max(0, min(len(self._draft.segments) - 1, row + delta))
         if target != row:
@@ -432,8 +432,10 @@ class EditorPanel(QWidget):
     def _move_selected(self, delta: int) -> None:
         rows = self.selected_rows()
         if len(rows) == 1:
-            target = self.move(rows[0], delta)
-            self.tree.setCurrentItem(self.tree.topLevelItem(target))
+            target = self.move_segment(rows[0], delta)
+            moved = self.tree.topLevelItem(target)
+            if moved is not None:
+                self.tree.setCurrentItem(moved)
 
     def stack(self, rows: Sequence[int]) -> None:
         """Combine segments into one whose files are simultaneous."""
@@ -565,9 +567,17 @@ class EditorPanel(QWidget):
         self.channels.setVerticalHeaderLabels([str(i) for i in range(count)])
         for row in range(count):
             for column in range(3):
-                if self.channels.item(row, column) is None:
-                    self.channels.setItem(row, column, QTableWidgetItem(""))
-            self.channels.item(row, 0).setToolTip(f"Default name: ch{row}")
+                self._cell(row, column)
+            self._cell(row, 0).setToolTip(f"Default name: ch{row}")
+
+    def _cell(self, row: int, column: int) -> QTableWidgetItem:
+        """The cell of the channel table at a row and column; made if it is
+        not there yet."""
+        item = self.channels.item(row, column)
+        if item is None:
+            item = QTableWidgetItem("")
+            self.channels.setItem(row, column, item)
+        return item
 
     def _on_item_changed(self, item: QTreeWidgetItem, column: int) -> None:
         if self._loading:
@@ -657,7 +667,7 @@ class EditorPanel(QWidget):
         rows = []
         for row in range(self.channels.rowCount()):
             name, scale, unit = (
-                self.channels.item(row, column).text().strip() for column in range(3)
+                self._cell(row, column).text().strip() for column in range(3)
             )
             rows.append((name, self._number(f"Scale of channel {row}", scale), unit))
         if not any(name or scale is not None or unit for name, scale, unit in rows):
@@ -859,11 +869,11 @@ class EditorPanel(QWidget):
         self._loading = True
         for row, channel in enumerate(sidecar.channels or ()):
             if row < self.channels.rowCount():
-                self.channels.item(row, 0).setText(channel.name)
-                self.channels.item(row, 1).setText(
+                self._cell(row, 0).setText(channel.name)
+                self._cell(row, 1).setText(
                     "" if channel.scale is None else f"{channel.scale:g}"
                 )
-                self.channels.item(row, 2).setText(channel.unit or "")
+                self._cell(row, 2).setText(channel.unit or "")
         self._loading = False
         self._set_dirty(False)
         self.check()

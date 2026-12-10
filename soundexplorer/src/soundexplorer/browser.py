@@ -2875,7 +2875,9 @@ class BrowserPanel(QStackedWidget):
         layout.addLayout(form)
         layout.addWidget(buttons)
         label_box.setFocus()
-        label_box.lineEdit().selectAll()
+        line = label_box.lineEdit()
+        if line is not None:  # there is one: the box is editable
+            line.selectAll()
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return None
         return label_box.currentText(), note_line.text()

@@ -75,7 +75,7 @@ def test_adding_files_orders_them_naturally(app, files):
 def test_arranging_segments(app, files):
     window = EditorWindow()
     window.panel.add_files(files[:3])
-    assert window.panel.move(2, -5) == 0
+    assert window.panel.move_segment(2, -5) == 0
     assert names(window) == [["rec10.wav"], ["rec1.wav"], ["rec2.wav"]]
     window.panel.sort_by_time()
     assert names(window) == [["rec1.wav"], ["rec2.wav"], ["rec10.wav"]]

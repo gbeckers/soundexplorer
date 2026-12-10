@@ -59,6 +59,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+soundexplorer = ["py.typed"]  # says that the package has type hints
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
@@ -111,11 +114,6 @@ no_implicit_optional = true
 [[tool.mypy.overrides]]
 module = ["soundfile", "yaml", "PySide6.*", "ruamel.*"]
 ignore_missing_imports = true
-
-# sound and soundexplorer have type hints but no py.typed marker yet.
-[[tool.mypy.overrides]]
-module = ["sound", "sound.*", "soundexplorer", "soundexplorer.*"]
-follow_untyped_imports = true
 
 [[tool.mypy.overrides]]
 module = ["tests.*"]

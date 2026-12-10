@@ -9,8 +9,9 @@ files, the contents of every chunk.
 from __future__ import annotations
 
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import cast
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QDragEnterEvent, QDropEvent, QKeySequence
@@ -39,6 +40,18 @@ _FILE_FILTER = (
 # Sections that are worth seeing without clicking.
 _OPEN_SECTIONS = ("Recording", "Channels", "Metadata", "Warnings")
 _HINT = "Open an audio file or sidecar with File ▸ Open, or drop one here."
+
+
+def tree_items(tree: QTreeWidget) -> Iterator[QTreeWidgetItem]:
+    """Every item of ``tree``, from the top down, also those not expanded."""
+    iterator = QTreeWidgetItemIterator(tree)
+    while True:
+        # None after the last one, which the type hints of PySide6 do not say.
+        item = cast("QTreeWidgetItem | None", iterator.value())
+        if item is None:
+            return
+        yield item
+        iterator += 1
 
 
 def is_sidecar(path: Path) -> bool:
@@ -168,7 +181,8 @@ class InfoPanel(QStackedWidget):
         self.tree.collapseAll()
         for i in range(self.tree.topLevelItemCount()):
             item = self.tree.topLevelItem(i)
-            item.setExpanded(item.text(0) in _OPEN_SECTIONS)
+            if item is not None:
+                item.setExpanded(item.text(0) in _OPEN_SECTIONS)
 
     # --- filtering ------------------------------------------------------
 
@@ -180,7 +194,9 @@ class InfoPanel(QStackedWidget):
             own = needle in item.text(0).lower() or needle in item.text(1).lower()
             below = False
             for i in range(item.childCount()):
-                below |= visit(item.child(i), parent_matches or own)
+                child = item.child(i)
+                if child is not None:
+                    below |= visit(child, parent_matches or own)
             visible = own or below or parent_matches
             item.setHidden(not visible)
             if needle and below:
@@ -188,7 +204,9 @@ class InfoPanel(QStackedWidget):
             return own or below
 
         for i in range(self.tree.topLevelItemCount()):
-            visit(self.tree.topLevelItem(i), False)
+            top = self.tree.topLevelItem(i)
+            if top is not None:
+                visit(top, False)
         if not needle:
             self.collapse()
 
@@ -196,12 +214,10 @@ class InfoPanel(QStackedWidget):
 
     def copy_selection(self) -> None:
         rows = []
-        iterator = QTreeWidgetItemIterator(self.tree)
-        while (item := iterator.value()) is not None:
+        for item in tree_items(self.tree):
             if item.isSelected():
                 value = item.text(1)
                 rows.append(f"{item.text(0)}: {value}" if value else item.text(0))
-            iterator += 1
         if rows:
             QApplication.clipboard().setText("\n".join(rows))
 

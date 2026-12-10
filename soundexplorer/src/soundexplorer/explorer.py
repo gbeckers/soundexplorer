@@ -47,7 +47,6 @@ from PySide6.QtWidgets import (
     QTabWidget,
     QTreeWidget,
     QTreeWidgetItem,
-    QTreeWidgetItemIterator,
     QVBoxLayout,
     QWidget,
 )
@@ -65,7 +64,7 @@ from sound import (
 from ._qt import application
 from .browser import BrowserPanel
 from .editor import EditorPanel, _natural_key
-from .inspector import InfoPanel, is_sidecar, sidecar_for
+from .inspector import InfoPanel, is_sidecar, sidecar_for, tree_items
 
 # More files than this are asked about before they are made one recording.
 _MANY_FILES = 200
@@ -339,11 +338,9 @@ class ExplorerWindow(QMainWindow):
         if self.root is None:
             return
         expanded = []
-        iterator = QTreeWidgetItemIterator(self.tree)
-        while (item := iterator.value()) is not None:
+        for item in tree_items(self.tree):
             if item.isExpanded():
                 expanded.append(Path(item.data(0, _PATH)))
-            iterator += 1
         self._fill_tree(expanded, self._selection)
         self._info_for = None
         if not self.editor.dirty:
@@ -451,8 +448,9 @@ class ExplorerWindow(QMainWindow):
         for part in path.relative_to(self.root).parts:
             current = current / part
             for i in range(item.childCount()):
-                if item.child(i).data(0, _PATH) == str(current):
-                    item = item.child(i)
+                child = item.child(i)
+                if child is not None and child.data(0, _PATH) == str(current):
+                    item = child
                     break
             else:
                 return None
