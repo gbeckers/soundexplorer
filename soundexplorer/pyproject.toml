@@ -22,7 +22,7 @@ dependencies = [
     "numpy>=1.20",
     # Reading recordings, with sidecars and all file formats.
     # From GitHub until sound is on PyPI.
-    "sound[sidecar,sndfile] @ git+https://github.com/gbeckers/sound",
+    "sound @ git+https://github.com/gbeckers/sound",
     "PySide6>=6.6",
     "pyyaml>=6.0",
     "ruamel.yaml>=0.18",  # keeps the comments in sidecars that are edited

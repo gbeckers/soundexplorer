@@ -139,7 +139,7 @@ sphinx-build -b html docs docs/_build/html    # the documentation
 
 The tests of each package are run from its own folder. To work on `sound` at
 the same time, install your clone of it first (`pip install -e
-"../sound[all]"`) and add `--no-deps` to the line above.
+../sound`) and add `--no-deps` to the line above.
 
 ## History
 

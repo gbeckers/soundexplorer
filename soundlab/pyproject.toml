@@ -21,7 +21,7 @@ requires-python = ">=3.12"
 dependencies = [
     "numpy>=1.20",
     # From GitHub until they are on PyPI.
-    "sound[sidecar,sndfile] @ git+https://github.com/gbeckers/sound",
+    "sound @ git+https://github.com/gbeckers/sound",
     "soundexplorer @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundexplorer",
 ]
 
