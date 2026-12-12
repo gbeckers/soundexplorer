@@ -81,8 +81,9 @@ a recording of several files as one.
 | Several audio files | A new sidecar that makes them one recording |
 
 The title of the tab gets a star while there are changes that are not saved.
-**Sidecar ▸ Save** (Ctrl+S) writes them; the list then shows the sidecar, and
-the Browser tab shows the recording as it is described now. If you select
+**Sidecar ▸ Save** (Ctrl+S) writes the changes and selects the saved sidecar.
+The Browser and Info tabs then show the recording with those changes.
+Select the audio file again to see it as recorded. If you select
 something else while there are unsaved changes, the explorer asks first.
 
 ## Making one recording of several files

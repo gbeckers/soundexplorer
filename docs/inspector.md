@@ -16,7 +16,9 @@ sound-inspector night.sound.yaml
 ```
 
 **File ▸ Open…** (Ctrl+O) opens another file or sidecar, and you can drop one
-on the window. **File ▸ Reload** (F5) reads it again.
+on the window. **File ▸ Reload** (F5) reads the same file again. If you
+have just saved corrections for `night.wav`, open `night.sound.yaml` to see
+them. Reloading `night.wav` still shows the values in the audio file.
 
 The same list comes as text in a terminal, without a window:
 

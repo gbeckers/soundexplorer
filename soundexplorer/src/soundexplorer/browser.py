@@ -114,6 +114,7 @@ from PySide6.QtWidgets import (
 from sound import (
     Annotation,
     Sound,
+    WriteResult,
     annotations_path,
     file_samplerate,
     format_duration,
@@ -2349,6 +2350,7 @@ class _Saver(threading.Thread):
         self.source, self.target = source, target
         self.frames = (start, stop)
         self.fill, self.overwrite = fill, overwrite
+        self.result: WriteResult | None = None
         self.done, self.total = 0, stop - start
         self.error = ""
         self.stopped = False
@@ -2366,7 +2368,7 @@ class _Saver(threading.Thread):
         try:
             sound = self.source.open()
             try:
-                sound.write(
+                self.result = sound.write(
                     self.target,
                     *self.frames,
                     fill=self.fill,
@@ -3063,11 +3065,13 @@ class BrowserPanel(QStackedWidget):
             )
         elif not saver.stopped:
             seconds = saver.total / (self.sound.samplerate if self.sound else 1)
-            self._saved = f"Saved {format_duration(seconds)} to {saver.target.name}"
-            sidecar = saver.target.with_name(saver.target.stem + ".sound.yaml")
-            if sidecar.exists():
-                self._saved += f" and {sidecar.name}"
-            self.saved.emit(saver.target)
+            result = saver.result
+            assert result is not None
+            duration = format_duration(seconds)
+            self._saved = f"Saved {duration} to {result.audio_path.name}"
+            if result.sidecar_path is not None:
+                self._saved += f" and {result.sidecar_path.name}"
+            self.saved.emit(result.audio_path)
         self._view_changed()
 
     def finish_saving(self, timeout: float = 30.0) -> bool:
@@ -3553,24 +3557,26 @@ class BrowserPanel(QStackedWidget):
         self._show_sound(sound)
         return True
 
-    def reload(self) -> bool:
-        """Open the file again, for what has changed in it or in its sidecar.
+    def reload(self, path: Path | None = None) -> bool:
+        """Reopen the current path or follow a newly saved sidecar.
 
-        What is looked at stays as it is, if the recording is still as long
-        and has the same channels: the stretch of time, the frequencies, the
-        channels shown and what is selected. Returns whether it was opened.
+        Keep the view and selection in frames and Hz when the frame and
+        channel counts match. A corrected rate can limit the frequency range.
+        Return whether the recording was opened.
         """
-        if self.path is None:
+        if path is None:
+            path = self.path
+        if path is None:
             return False
         view, before = self.view, self.sound
-        shape = before and (before.nframes, before.samplerate, before.nchannels)
+        shape = before and (before.nframes, before.nchannels)
         state = (view.start, view.stop, view.channels, view.channel, view.selection)
-        if not self.open(self.path):
+        if not self.open(path):
             return False
         after = self.sound
         if not shape or after is None:
             return True
-        if shape == (after.nframes, after.samplerate, after.nchannels):
+        if shape == (after.nframes, after.nchannels):
             start, stop, channels, channel, selection = state
             self.show_channels(channels)
             view.listen(channel)

@@ -767,7 +767,10 @@ def test_what_is_selected_is_saved_to_a_new_file(window, app, wav, tmp_path):
     finally:
         QMessageBox.warning = warn
     assert len(said) == 1 and "already exists" in said[0]
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["part.wav", "rec.wav"]
+    assert {p.name for p in tmp_path.iterdir()} - {".part.sound.yaml.lock"} == {
+        "part.wav",
+        "rec.wav",
+    }
     assert panel.save_selection(target, overwrite=True) and panel.finish_saving()
     with open_sound(target) as part:
         assert part.nframes == 100
@@ -1073,6 +1076,20 @@ def calibrated(app, wav):
     window.close()
 
 
+def test_saving_a_calibrated_selection_reports_both_files(calibrated, tmp_path):
+    panel = calibrated.panel
+    panel.view.select(1000, 2000)
+    target = tmp_path / "part.wav"
+    saved = []
+    panel.saved.connect(saved.append)
+    assert panel.save_selection(target) and panel.finish_saving()
+    assert saved == [target]
+    assert "part.wav and part.sound.yaml" in panel.status.text()
+    with open_sound(tmp_path / "part.sound.yaml") as part:
+        assert part.channels == panel.sound.channels
+        assert part.nframes == 1000
+
+
 def test_colours_and_oscillograms_are_to_the_scale_of_what_was_measured(calibrated):
     panel, view = calibrated.panel, calibrated.panel.view
     # Following the view: the highest colour is the highest level measured,
@@ -1115,7 +1132,6 @@ def test_a_channel_without_calibration_keeps_its_own_scale(app, wav):
     )
     window.close()
     # A recording that says nothing is shown as it always was.
-    sidecar.unlink()  # or the file would be opened with what it says
     window = BrowserWindow(wav)
     panel, form = window.panel, window.panel._levels_form
     panel.auto_levels.setCurrentIndex(panel.auto_levels.findData(False))

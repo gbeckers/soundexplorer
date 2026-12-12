@@ -89,17 +89,19 @@ def test_copy(app, wav):
     window = InspectorWindow(wav)
     window.panel.copy_all()
     text = QApplication.clipboard().text()
-    assert text.startswith("rec.wav\n  Recording: one audio file\n")
+    assert text.startswith("rec.wav: AudioFile\n  Recording: one audio file\n")
     window.panel.tree.topLevelItem(0).child(1).setSelected(True)
     window.panel.copy_selection()
     assert QApplication.clipboard().text() == "frames: 48,000"
 
 
-def test_reload_picks_up_a_new_sidecar(app, wav):
+def test_reload_keeps_the_audio_file_until_the_sidecar_is_opened(app, wav):
     window = InspectorWindow(wav)
     assert dict(rows(window))["sample rate"] == "48,000 Hz"
-    write_sidecar(wav, samplerate=47998.7)
+    sidecar = write_sidecar(wav, samplerate=47998.7)
     window.panel.reload()
+    assert dict(rows(window))["sample rate"] == "48,000 Hz"
+    window.panel.open(sidecar)
     assert dict(rows(window))["sample rate"] == (
         "47,998.7 Hz (file header says 48,000 Hz)"
     )

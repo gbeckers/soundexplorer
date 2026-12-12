@@ -22,9 +22,10 @@ sound-browser [FILE]
 python -m soundexplorer browse [FILE]
 ```
 
-`FILE` is an audio file or a sidecar (`.yaml`) that describes a recording of
-several files. Without one, open a file with **File ▸ Open…** (Ctrl+O) or drop
-it on the window.
+`FILE` can be an audio file or a sidecar describing one or more files.
+Open `night.wav` to browse the audio as recorded. Open `night.sound.yaml`
+to apply the sidecar's corrections and calibration. You can also use
+**File ▸ Open…** (Ctrl+O) or drop either file on the window.
 
 From Python, for example in a Jupyter notebook, any recording that you have
 opened can be looked at with its `browse` method:

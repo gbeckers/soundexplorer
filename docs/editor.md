@@ -8,8 +8,9 @@ or where you were.
 
 A **sidecar** is a small text file that says these things. It lies next to the
 audio files and its name ends in `.sound.yaml`. The audio files themselves are
-never changed. Everything in `sound` that opens a recording reads its sidecar:
-the browser, the explorer and `open_sound` in Python.
+never changed. To use the information in a sidecar, open the sidecar itself.
+This works in the explorer, the browser and the inspector, and with
+`open_sound` in Python.
 
 The **sidecar editor** makes and changes sidecars, so that you do not have to
 write them by hand. It is the Sidecar tab of the [explorer](explorer.md), and
@@ -40,10 +41,13 @@ tab, what there is to say about it.*
 
 ## Which sidecar belongs to which file
 
-- A sidecar named after one audio file belongs to it: `night.sound.yaml` to
-  `night.wav`. It is used whenever `night.wav` is opened.
-- A sidecar of several files has a name of its own. To see those files as one
-  recording you open the sidecar, not one of the files.
+For a single file such as `night.wav`, the usual name is `night.sound.yaml`.
+The explorer's **Sidecar** tab looks for that name when you select the audio
+file. Open `night.wav` to see the file as recorded, or `night.sound.yaml` to
+see it with your corrections and calibration.
+
+A sidecar that combines several files has a name of its own. Open it to see
+the files as one recording.
 
 ## The files: segments
 
@@ -188,5 +192,5 @@ If you write comments in a sidecar, or order it in your own way, the editor
 keeps them when it saves: it only rewrites the entries that changed.
 
 Everything that a sidecar can hold is in the
-[design document](https://github.com/gbeckers/sound/blob/main/docs/design-proposal.md). In Python, `write_sidecar` makes one;
+[design document](https://github.com/gbeckers/sound/blob/main/docs/design.md#sidecars). In Python, `write_sidecar` makes one;
 see [Reading recordings in Python](https://github.com/gbeckers/sound/blob/main/docs/library.md).

@@ -92,8 +92,7 @@ def test_rows_show_sidecars_and_what_they_describe(app, folder):
     window = ExplorerWindow(folder)
     listed = open_folder(window, "day2")
     assert list(listed) == ["broken.wav", "dawn.sound.yaml", "dawn.wav"]
-    # The paired sidecar's sample rate applies to both rows.
-    assert listed["dawn.wav"] == ["0:00:02.001", "2", "999.5 Hz", "", "dawn.sound.yaml"]
+    assert listed["dawn.wav"] == ["0:00:02.000", "2", "1,000 Hz", "", "dawn.sound.yaml"]
     assert listed["dawn.sound.yaml"][:3] == ["0:00:02.001", "2", "999.5 Hz"]
     assert listed["dawn.sound.yaml"][4] == "1 file"
     assert listed["broken.wav"][0] == "cannot be read"
@@ -142,10 +141,10 @@ def test_an_audio_file_edits_its_paired_sidecar(app, folder):
     window._save_action.trigger()
     assert window.tabs.tabText(_EDITOR_TAB) == "Sidecar"
     assert load_sidecar(folder / "day2" / "dawn.sound.yaml").samplerate == 998
-    # The selection stays, and the tree shows the new rate.
-    assert [p.name for p in window.selected_paths()] == ["dawn.wav"]
+    assert [p.name for p in window.selected_paths()] == ["dawn.sound.yaml"]
     listed = rows(window, window._find(folder / "day2"))
-    assert listed["dawn.wav"][2] == "998 Hz"
+    assert listed["dawn.wav"][2] == "1,000 Hz"
+    assert listed["dawn.sound.yaml"][2] == "998 Hz"
 
 
 def test_several_audio_files_become_one_recording(app, folder):
@@ -372,6 +371,8 @@ def test_the_browser_follows_a_sidecar_that_is_saved(app, folder):
 
     # Without selecting anything else, the browser shows what was saved.
     window.tabs.setCurrentIndex(_BROWSER_TAB)
+    assert browser.path == dawn.with_suffix(".sound.yaml")
+    assert browser.sound.samplerate == 999.5
     assert browser.sound.channel_names == ("mic", "ch1")
     assert browser.channel.text() == "All channels"
     assert browser._channel_actions[0].text() == "mic"
