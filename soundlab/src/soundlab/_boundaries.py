@@ -339,10 +339,14 @@ def with_boundaries(annotation: Annotation, info: BoundaryInfo) -> Annotation:
 
 def manual(annotation: Annotation, start: int, stop: int) -> Annotation:
     """Place an interval by hand, keeping the last automatic result across edits."""
+    return _manual_box(annotation, replace(Box.of(annotation), start=start, stop=stop))
+
+
+def _manual_box(annotation: Annotation, result: Box) -> Annotation:
+    """Place time and frequency edges together, retaining one automatic estimate."""
     previous = boundary_info(annotation)
     if previous is not None and previous.method == "manual":
         previous = previous.previous
-    result = replace(Box.of(annotation), start=start, stop=stop)
     return with_boundaries(
         annotation, BoundaryInfo("manual", result, previous=previous)
     )

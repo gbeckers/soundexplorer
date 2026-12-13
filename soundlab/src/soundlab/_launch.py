@@ -1,9 +1,4 @@
-"""Entry point of the ``soundlab`` command.
-
-The windows need Qt (PySide6) and PyYAML. This module
-imports nothing but the standard library, so that the command started without
-them can say what is missing instead of failing with a traceback.
-"""
+"""Launch the optional Soundlab desktop application."""
 
 from __future__ import annotations
 
@@ -11,13 +6,13 @@ import sys
 from collections.abc import Sequence
 from importlib import import_module
 
-_GUI_MODULES = ("PySide6", "yaml")  # what the windows need
+_GUI_MODULES = ("soundexplorer", "PySide6", "yaml")  # what the windows need
 
 _MESSAGE = """\
-{program} needs the Python module {module}, which is not installed.
-soundlab installs it: install soundlab again, with its dependencies; see
+{program} needs the optional Soundlab GUI. Missing module: {module}.
+Install the desktop application with
 
-    https://github.com/gbeckers/soundexplorer
+    python -m pip install "soundlab[gui] @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundlab"
 """
 
 
@@ -27,7 +22,7 @@ def lab(argv: Sequence[str] | None = None) -> int:
     try:
         main = import_module("soundlab.lab").main
     except ModuleNotFoundError as e:
-        missing = (e.name or "").partition(".")[0]
+        missing = e.name
         if missing not in _GUI_MODULES:
             raise
         program = argv[0].replace("\\", "/").rpartition("/")[2] if argv else ""

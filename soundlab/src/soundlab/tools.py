@@ -13,9 +13,6 @@ to tools, so that it is the same panel with or without them.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any
-
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QMenu
@@ -23,6 +20,7 @@ from PySide6.QtWidgets import QMenu
 from soundexplorer.browser import BrowserPanel
 
 from ._annotating import Annotator
+from ._boundaries import boundary_info, snap_settings, with_snap_settings
 from ._snapform import SnapForm
 from ._snapsettings import SnapSettings
 
@@ -30,15 +28,6 @@ __all__ = ["LabTools"]
 
 # Under which the defaults are kept between sessions.
 _DEFAULTS_KEY = "snap/defaults"
-
-
-def _snap_settings(values: Mapping[str, Any]) -> SnapSettings:
-    """The settings that an annotations file keeps by name; ValueError if
-    they are not settings of a snap."""
-    try:
-        return SnapSettings.from_dict(values)
-    except TypeError as e:
-        raise ValueError(str(e)) from None
 
 
 class LabTools(QObject):
@@ -100,8 +89,9 @@ class LabTools(QObject):
         Returns whether they were kept; not if the file could not be read,
         since it is not written over then.
         """
-        kept = self.panel.set_annotation_settings(
-            None if settings is None else settings.as_dict()
+        document = with_snap_settings(self.panel.annotation_document, settings)
+        kept = self.panel.set_annotation_extension(
+            "soundlab", document.extensions.get("soundlab")
         )
         self._show()  # what is in use now, or still
         if kept:
@@ -111,13 +101,14 @@ class LabTools(QObject):
     def _settings_read(self) -> None:
         """Take the settings of the recording as its annotations file has them."""
         panel = self.panel
-        kept = panel.annotation_settings
         try:
-            self.own = None if kept is None else _snap_settings(kept)
+            self.own = snap_settings(panel.annotation_document)
+            for annotation in panel.annotations:
+                boundary_info(annotation)
         except ValueError as e:
             # Not ours to find edges with, and not ours to write over.
             self.own = None
-            panel.refuse_annotations(f"{panel.annotations_file}, snap: {e}")
+            panel.refuse_annotations(f"{panel.annotations_file}, soundlab: {e}")
             return
         self._show()
 

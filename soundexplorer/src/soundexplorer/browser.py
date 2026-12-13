@@ -49,7 +49,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from PySide6.QtCore import (
@@ -522,6 +522,10 @@ class SpectrogramView(QWidget):
         self.hatched_levels: frozenset[str] = frozenset()
         self.hidden_levels: frozenset[str] = frozenset()
         self.flag_marks: dict[str, str] = {}
+        #: Optional tool-specific box outline. Unstyled boxes are dashed.
+        self.annotation_outline: (
+            Callable[[Annotation], Literal["solid", "accent"] | None] | None
+        ) = None
         # While selecting: where it began (x, y, frame, frequency or None for
         # all frequencies), and whether the pointer has left that place.
         self._selecting: tuple[float, float, float, float | None] | None = None
@@ -1301,9 +1305,15 @@ class SpectrogramView(QWidget):
             if self._is_span(annotation):
                 self._paint_span(painter, plot, box, annotation, chosen, colormap)
                 continue
-            painter.setPen(
-                QPen(colormap.ink, 2) if chosen else QPen(line, 1, Qt.PenStyle.DashLine)
+            outline = (
+                self.annotation_outline(annotation) if self.annotation_outline else None
             )
+            if chosen:
+                painter.setPen(QPen(colormap.ink, 2))
+            elif outline:
+                painter.setPen(QPen(_HAND if outline == "accent" else line, 1))
+            else:
+                painter.setPen(QPen(line, 1, Qt.PenStyle.DashLine))
             if annotation.level in self.hatched_levels:
                 hatch = QColor(colormap.ink)
                 hatch.setAlpha(70)

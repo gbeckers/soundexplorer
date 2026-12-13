@@ -6,9 +6,9 @@ Programs for scientists and nature recordists who work with audio recordings, bu
 - **soundexplorer**: browse folders of recordings, look at spectrograms and oscillograms of recordings of any length, 
   listen, measure times, frequencies and levels, describe recordings with sidecars, and mark what you find. It is meant 
   to stay small: efficient viewing of large collections of large recordings, without many analysis functions.
-- **soundlab**: the same programs with tools for bioacoustics added. At present that is an annotation mode for marking 
-  many sounds quickly and exactly, in which the edges of each sound are found in the sound itself. It is in 
-  development and will grow methods and settings for particular groups of animals.
+- **soundlab** is a Python library for bioacoustic analysis. Refine the
+  boundaries of a call or split a trill into syllables in a script or notebook.
+  The optional desktop application adds these tools to Sound Explorer.
 
 > **Status: alpha.** The programs are in daily use by the author, but names, file formats and behavior can still 
 > change between versions; soundlab most of all. Audio files are never modified: everything that is written goes into 
@@ -64,7 +64,11 @@ each channel is. See [Describing a recording](docs/editor.md) and
 
 ## What is in soundlab
 
-`soundlab` opens the explorer with an **annotation mode**: draw a rough box
+In [Python](docs/lab.md#in-python), use `snapped` to refine one interval or
+`split_into` to find the individual events in it. The resulting annotations
+record the search region, settings and background used for the calculation.
+
+With the `gui` extra, `soundlab` opens the explorer with an **annotation mode**: draw a rough box
 around a sound and its start and stop are found in the sound; label it from
 the keyboard; split a trill into its elements with one key; mark songs,
 the syllables in them, and noise. Each annotation keeps the settings, the
@@ -77,20 +81,29 @@ place.
 
 ## Installing
 
-Python 3.12 or newer is needed. The packages are not on PyPI yet; install
-them from GitHub:
+Use Python 3.12 or newer and Git. Choose one of these installations from GitHub.
 
-```
-pip install "soundexplorer @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundexplorer"
-```
+**Soundlab for Python** provides the analysis functions for notebooks,
+scripts and batch jobs. It requires NumPy and [sound](https://github.com/gbeckers/sound)
+and runs without Qt or Sound Explorer.
 
-and, for the lab as well:
-
-```
-pip install "soundlab @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundlab"
+```sh
+python -m pip install "soundlab @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundlab"
 ```
 
-Both install the [sound](https://github.com/gbeckers/sound) library with them.
+**Sound Explorer** includes the recording browser, inspector and sidecar editor.
+
+```sh
+python -m pip install "soundexplorer @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundexplorer"
+```
+
+**Soundlab with the desktop application** includes the Python library,
+Sound Explorer and the interactive annotation tools. The `gui` extra
+also installs Qt through Sound Explorer.
+
+```sh
+python -m pip install "soundlab[gui] @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundlab"
+```
 
 ## Getting started
 
@@ -137,9 +150,12 @@ pip install -e "./soundexplorer[dev,docs]" -e "./soundlab[dev]"
 sphinx-build -b html docs docs/_build/html    # the documentation
 ```
 
-The tests of each package are run from its own folder. To work on `sound` at
-the same time, install your clone of it first (`pip install -e
-../sound`) and add `--no-deps` to the line above.
+Installing both local packages together makes the GUI available without fetching
+a second copy of Sound Explorer from GitHub. To work on the analysis functions
+alone, run `pip install -e "./soundlab[dev]"` in a fresh environment
+and run `(cd soundlab && pytest)`. The two GUI test modules will be skipped.
+
+To work on `sound` at the same time, add `-e ../sound` to the installation command.
 
 ## History
 

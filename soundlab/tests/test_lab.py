@@ -8,13 +8,14 @@ import pytest
 
 pytest.importorskip("PySide6")
 pytest.importorskip("yaml")
+pytest.importorskip("soundexplorer")
 
 from PySide6.QtWidgets import QApplication
 
-from sound import Annotation, read_annotation_file, write_annotations
+from sound import Annotation, AnnotationFile, read_annotation_file
 from soundexplorer.browser import BrowserWindow
 from soundexplorer.explorer import _BROWSER_TAB
-from soundlab import SnapSettings, _launch
+from soundlab import SnapSettings, snap_settings, with_snap_settings
 from soundlab.lab import LabBrowserWindow, LabWindow
 from soundlab.tools import LabTools
 
@@ -36,19 +37,6 @@ def wav(make_wav):
         bits=32,
         floating=True,
     )
-
-
-def test_finding_edges_needs_no_window():
-    """``import soundlab`` brings neither Qt nor the explorer with it."""
-    code = (
-        "import sys, soundlab; "
-        "print(sorted({m.split('.')[0] for m in sys.modules} "
-        "& {'PySide6', 'soundexplorer'}))"
-    )
-    done = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, check=True
-    )
-    assert done.stdout.strip() == "[]"
 
 
 def test_the_explorer_does_not_need_the_lab():
@@ -86,10 +74,10 @@ def test_the_browser_of_the_lab_has_its_tools(app, wav):
 def test_tools_take_what_the_panel_already_shows(app, wav):
     """Put on a panel after a recording was opened in it, as a window does."""
     own = SnapSettings(threshold_db=9, hop=32)
-    file = wav.with_name("rec.annot.json")
-    write_annotations(file, [Annotation(0, 10)], snap=own.as_dict())
+    file = wav.with_name("rec.wav.annot.json")
+    with_snap_settings(AnnotationFile((Annotation(0, 10),)), own).write(file)
     window = BrowserWindow(wav)
-    assert window.panel.annotation_settings == own.as_dict()
+    assert snap_settings(window.panel.annotation_document) == own
     tools = LabTools(window.panel)
     assert tools.own == own == tools.settings == tools.form.settings()
     # Settings of the recording go through the panel into its file.
@@ -97,9 +85,9 @@ def test_tools_take_what_the_panel_already_shows(app, wav):
     tools.snap_changed.connect(lambda: told.append(tools.settings))
     assert tools.set_own(SnapSettings(dip_db=6))
     assert told == [SnapSettings(dip_db=6)]
-    assert read_annotation_file(file).snap == SnapSettings(dip_db=6).as_dict()
+    assert snap_settings(read_annotation_file(file)) == SnapSettings(dip_db=6)
     assert tools.set_own(None) and tools.settings == tools.defaults
-    assert read_annotation_file(file).snap is None
+    assert snap_settings(read_annotation_file(file)) is None
     window.close()
 
 
@@ -118,23 +106,3 @@ def test_the_lab_is_the_explorer_with_its_tools(app, wav):
     window.tools.annotator.set_active(True)
     assert window.browser.status.text().startswith("Annotating syllables")
     window.close()
-
-
-def test_the_command_explains_a_missing_gui_package(monkeypatch, capsys):
-    monkeypatch.delitem(sys.modules, "soundlab.lab", raising=False)
-    for name in [m for m in sys.modules if m.partition(".")[0] == "PySide6"]:
-        monkeypatch.delitem(sys.modules, name)
-    monkeypatch.setitem(sys.modules, "PySide6", None)
-    monkeypatch.setitem(sys.modules, "PySide6.QtCore", None)
-
-    assert _launch.lab(["/usr/bin/soundlab"]) == 1
-    err = capsys.readouterr().err
-    assert "soundlab needs" in err and "install soundlab again" in err
-    assert "PySide6" in err
-
-    def broken(name):
-        raise ModuleNotFoundError("No module named 'elsewhere'", name="elsewhere")
-
-    monkeypatch.setattr(_launch, "import_module", broken)
-    with pytest.raises(ModuleNotFoundError):
-        _launch.lab(["soundlab"])

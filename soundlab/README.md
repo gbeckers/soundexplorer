@@ -1,16 +1,35 @@
-# soundlab
+# Soundlab
 
-Tools for bioacoustics on top of [soundexplorer](https://github.com/gbeckers/soundexplorer): at present an
-annotation mode for marking many sounds quickly and exactly, in which the
-edges of each sound are found in the sound itself, and the functions that
-find them (`from soundlab import snap, split, SnapSettings`).
+Soundlab is a Python library for bioacoustic analysis. Given a rough time
+interval and frequency band, it can refine the boundaries of one call or
+split a trill into syllables. It uses [sound](https://github.com/gbeckers/sound)
+to read recordings and store annotations.
 
-`soundlab [FOLDER or FILE]` opens the explorer with these tools.
+## In Python
 
-**In development.** What it finds and the settings it finds it with can
-change from one version to the next. Each annotation keeps all that its edges
-were found with, so that what was done stays known.
+Use `snap` and `split` for boundary estimates, or `snapped` and `split_into`
+for annotations that record how the estimates were made. This example looks
+for events between 12 and 13 seconds in the first channel of a recording.
 
-See the [repository](https://github.com/gbeckers/soundexplorer) for the guide and for how to install it.
+```python
+from sound import Annotation, open_sound
+from soundlab import split_into
 
-BSD 3-clause; see LICENSE.
+with open_sound("night.wav") as recording:
+    box = Annotation.of(recording, 12, 13, seconds=True, channel=0)
+    for event in split_into(recording, box):
+        print(event.start, event.stop)  # frame indices
+```
+
+## Optional desktop application
+
+The library runs without Qt. Install the `gui` extra to open
+`soundlab [FOLDER or FILE]` and review, label and correct events in
+Sound Explorer. See the [installation guide](https://github.com/gbeckers/soundexplorer/blob/main/docs/installing.md)
+for both options.
+
+**In development.** Algorithms and settings may change between versions.
+Automatic annotations retain their search region, settings, measured
+background and method version.
+
+BSD 3-clause license. See LICENSE.

@@ -380,6 +380,10 @@ def _edges(
     return found
 
 
+class _NoiseTooShort(ValueError):
+    """No analysis window fits at the noise interval."""
+
+
 def floor_of(
     sound: Sound, noise: Annotation, settings: SnapSettings | None = None
 ) -> float:
@@ -392,7 +396,7 @@ def floor_of(
     settings = settings or SnapSettings()
     level, _ = _box_level(sound, noise, settings)
     if len(level) == 0:
-        raise ValueError("the stretch of noise is shorter than a window")
+        raise _NoiseTooShort("the stretch of noise is shorter than a window")
     return float(np.median(level))
 
 
@@ -483,19 +487,19 @@ def _background(
     return Background("fixed", floor_db, floor_from or None)
 
 
-def _annotated(
+def _estimate(
     sound: Sound,
     box: Annotation,
     edges: Edges,
     settings: SnapSettings,
     background: Background | None,
     method: str,
-) -> Annotation:
+) -> BoundaryInfo:
     rough = Box.of(box)
     if background is None:
         assert edges.floor_db is not None
         background = Background("margins", edges.floor_db)
-    info = BoundaryInfo(
+    return BoundaryInfo(
         method=method,
         method_version=1,
         samplerate=sound.samplerate,
@@ -506,6 +510,17 @@ def _annotated(
         open_start=edges.open_start,
         open_stop=edges.open_stop,
     )
+
+
+def _annotated(
+    sound: Sound,
+    box: Annotation,
+    edges: Edges,
+    settings: SnapSettings,
+    background: Background | None,
+    method: str,
+) -> Annotation:
+    info = _estimate(sound, box, edges, settings, background, method)
     if method == "split":
         box = dataclasses.replace(box, id="")
     return with_boundaries(box, info)
@@ -553,6 +568,13 @@ def split_into(
     settings = settings or SnapSettings()
     boundary_info(box)  # refuse to overwrite provenance we cannot interpret
     background = _background(sound, box, settings, floor_db, floor_from)
+    return _split_annotations(sound, box, settings, background)
+
+
+def _split_annotations(
+    sound: Sound, box: Annotation, settings: SnapSettings, background: Background | None
+) -> list[Annotation]:
+    """Split with an already measured background, shared by preview and save."""
     found = split(
         sound, box, settings, floor_db=background.level_db if background else None
     )

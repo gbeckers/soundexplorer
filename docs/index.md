@@ -1,8 +1,9 @@
 # soundexplorer and soundlab
 
-Programs for scientists and nature recordists who work with audio recordings:
-look at them, listen to them, describe them and mark what you find, however
-long they are.
+**Sound Explorer** lets you browse, listen to and annotate long recordings.
+**Soundlab** finds event boundaries in audio. Use it [in Python](lab.md#in-python)
+or install its optional desktop application to review and edit the results
+in Sound Explorer.
 
 A night in the forest is easily ten hours and ten gigabytes, often cut into
 several files by the recorder. These programs treat such a recording as one

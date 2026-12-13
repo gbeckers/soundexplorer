@@ -1,22 +1,28 @@
 # Installing
 
-Python 3.12 or newer is needed. The packages are not on PyPI yet; install
-them from GitHub. For the explorer, the browser, the inspector and the
-editor:
+Use Python 3.12 or newer and Git. Choose one of these installations from GitHub.
 
-```
-pip install "soundexplorer @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundexplorer"
-```
+**Soundlab for Python** provides the analysis functions for notebooks,
+scripts and batch jobs. It requires NumPy and [sound](https://github.com/gbeckers/sound)
+and runs without Qt or Sound Explorer.
 
-For the sound lab as well:
-
-```
-pip install "soundlab @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundlab"
+```sh
+python -m pip install "soundlab @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundlab"
 ```
 
-Both install the [sound](https://github.com/gbeckers/sound) library with them, with support for
-sidecars and for file formats other than WAVE, and Qt (PySide6) for the
-windows.
+**Sound Explorer** includes the recording browser, inspector and sidecar editor.
+
+```sh
+python -m pip install "soundexplorer @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundexplorer"
+```
+
+**Soundlab with the desktop application** includes the Python library,
+Sound Explorer and the interactive annotation tools. The `gui` extra
+also installs Qt through Sound Explorer.
+
+```sh
+python -m pip install "soundlab[gui] @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundlab"
+```
 
 ## The programs
 
@@ -26,7 +32,7 @@ windows.
 | `sound-browser [FILE]` | One recording as oscillogram and spectrogram; see [Using the sound browser](browser.md) | soundexplorer |
 | `sound-inspector [FILE]` | Everything that is known about one file; see [Using the inspector](inspector.md) | soundexplorer |
 | `sound-editor [FILE]` | The description (sidecar) of a recording; see [Describing a recording](editor.md) | soundexplorer |
-| `soundlab [FOLDER or FILE]` | The explorer with tools for bioacoustics, in development: marking sounds whose edges are found in the sound; see [Using the sound lab](lab.md) | soundlab |
+| `soundlab [FOLDER or FILE]` | The explorer with tools for bioacoustics, in development: marking sounds whose edges are found in the sound; see [Using the sound lab](lab.md) | `soundlab[gui]` |
 
 `python -m soundexplorer` and `python -m soundlab` do the same as
 `sound-explorer` and `soundlab`.
@@ -49,6 +55,10 @@ pip install -e "./soundexplorer[dev,docs]" -e "./soundlab[dev]"
 sphinx-build -b html docs docs/_build/html
 ```
 
-The tests of each package are run from its own folder. The pictures in the
-documentation are made by `docs/screenshots.py`; run it again after a change
-to how the programs look.
+Installing both local packages together makes the GUI available without fetching
+a second copy of Sound Explorer from GitHub. To work on the analysis functions
+alone, run `pip install -e "./soundlab[dev]"` in a fresh environment
+and run `(cd soundlab && pytest)`. The two GUI test modules will be skipped.
+
+Run `docs/screenshots.py` to refresh the documentation images after changing
+the appearance of the programs.

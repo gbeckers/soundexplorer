@@ -1,22 +1,26 @@
 # Using the sound lab
 
-The sound lab is the [explorer](explorer.md) and its [browser](browser.md)
-with tools for bioacoustics added: at present an **annotation mode** for
-marking many sounds quickly and exactly, in which the edges of each sound are
-found in the sound itself. Everything the explorer and the browser do, the
-lab does in the same way; this page is about what it adds.
+Soundlab finds the edges of a sound in a rough selection and splits a run
+of sounds into individual events. The [Python functions](#in-python) work
+in scripts and notebooks without a desktop environment.
+
+The optional [desktop application](installing.md) adds an **annotation mode**
+to the [explorer](explorer.md) and its [browser](browser.md). It uses the
+same analysis functions and lets you review the results as you work.
 
 The lab is in development. What it finds and the settings it finds it with
 can change from one version to the next. Each annotation keeps all that its
 edges were found with, so that what was done stays known.
 
-## Starting it
+## Starting the desktop application
+
+After installing `soundlab[gui]`, run the following command.
 
 ```
 soundlab [FOLDER or FILE]
 ```
 
-or `python -m soundlab`. It opens as the explorer does: a folder of
+You can also use `python -m soundlab`. It opens as the explorer does: a folder of
 recordings on the left, and the one you choose on the right. Without a
 folder, the one that was open last time is shown again. The lab's tools are
 in the **Annotate** menu, and its settings in the **Annotation** section at
@@ -56,10 +60,18 @@ trill. A box being made is looked in again at once when one is changed, so
 that you see what it does, and where Ctrl+R would split it moves with them. When the background is taken from noise you
 marked, the status line says which.
 
-Annotations are of a **level**: songs (Ctrl+1), syllables (Ctrl+2) or noise
-(Ctrl+3). A syllable is kept as a part of the song it lies in. A box of noise
-is kept as drawn; the background level in it is then used to find the edges
-of boxes that have no room around them.
+Choose a **level** with Ctrl+1 for songs, Ctrl+2 for syllables or Ctrl+3
+for noise. When you accept a syllable, the lab links it to the shortest song
+that contains its midpoint on the same channel or on all channels. If no
+song qualifies, the lab saves the syllable without a parent and tells you.
+
+To divide an existing song into syllables, choose the song, press Ctrl+2
+and check the preview before pressing Ctrl+R. The song stays in the file.
+Splitting at the same level replaces the original interval. You cannot
+replace a song with parts or delete it while syllables still refer to it.
+
+Noise intervals stay as drawn. Point annotations can be selected and
+labelled. Only intervals can be searched, split or used as background.
 
 Below the picture, a **strip** shows the first annotation of each label at
 the level that is marked, with how often the label is used. All are drawn to
@@ -101,12 +113,14 @@ any change to the annotations, and Ctrl+Shift+Z makes it again.
 | Delete | Remove the annotation chosen |
 | Ctrl + Z, Ctrl + Shift + Z | Undo, redo |
 
-Each annotation is written with its level, the song it is a part of, its
-flags, how its edges were placed, with which settings, in which rough box,
-and against which level of background (in dB, and whether it came from the
-margins of the box or from which noise marked), so that its edges can be
-found again exactly, even after that noise is moved or removed; see
-[In Python](#in-python). Started as `soundlab --annotator NAME`,
+The lab saves each automatic estimate with its search box, settings,
+effective sample rate and measured background. If you drag an edge before
+or after pressing Enter, the accepted box is marked as manual. Further
+corrections retain the most recent automatic estimate. You can repeat that
+estimate with `find_again` even if you have moved or deleted the noise
+interval. See [In Python](#in-python) and the [boundary format](boundaries.md).
+
+Started as `soundlab --annotator NAME`,
 the lab starts in annotation mode and writes that name with each annotation;
 `--variant NAME` keeps them in a file of their own,
 `<filename>.<NAME>.annot.json`, apart from those of others.
