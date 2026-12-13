@@ -292,47 +292,50 @@ or use `Sound.write` in Python (see
 
 ## Annotations
 
-An annotation marks a stretch of a recording that you want to find again or
-count: a time, optionally between two frequencies, with a label and a note.
+An annotation marks a point or an interval in a recording. You can give it a
+label, such as `song`, and a note. The browser offers labels you have used
+before in the recording.
 
-To make one, select what you want to mark and choose **File ▸ Annotate
-selection…** (Ctrl+L), or press the right mouse button in the picture and
-choose it there. Give it a label, such as `song`, and if you like a note. The
-labels you used before in the recording are offered, so that the same thing
-gets the same name.
+- To mark an interval, select a stretch of time and optionally a frequency
+  band. Choose **File ▸ Annotate selection…** (Ctrl+L).
+- To mark an instant, right-click at the time you want and choose
+  **Annotate point here…**. The browser rounds the position to the nearest
+  frame boundary. Zoom in first for precise placement.
 
 ![Two annotations in the spectrogram](images/browser-annotations.png)
 
 *Two annotations in the minute shown before.*
 
-Annotations are drawn in the spectrogram as dashed outlines with their label.
-Point at one and press the right mouse button to **select** what it marks,
-for instance to listen to it or measure it, to **edit** its label and note,
-or to **remove** it. To change the time or the frequencies of one, select it,
-change the selection, annotate that, and remove the old one. They can be
-hidden in the settings (**Annotations**).
+The spectrogram shows intervals as dashed outlines and points as vertical
+lines. Right-click a marker to edit its label and note or remove it. For an
+interval, you can also select the marked region to listen to it or measure it.
+Hide the markers by clearing **Annotations** in the settings.
 
-They are saved at once, in a file beside the recording: `night.annot.json`
-for `night.wav` or `night.sound.yaml`. It is JSON text, one annotation per
-line, so that it can be read and compared, and kept in git:
+### Where annotations are saved
 
-```
-{
- "format": "sound-annotations",
- "version": 1,
- "annotations": [
-  {"start_frame": 481200, "stop_frame": 502800, "low": 0.0417, "high": 0.125, "label": "song", "note": "male, perched"}
- ]
-}
-```
+The browser saves each edit immediately beside the source you opened.
+Opening `night.wav` uses `night.wav.annot.json`. Opening `night.sound.yaml`
+uses `night.sound.yaml.annot.json`, even if the sidecar describes only
+`night.wav`. These files are independent. The browser ignores the older
+`night.annot.json` name.
 
-Times are in samples (frames) from the start of the recording, and
-frequencies are fractions of the sample rate, so `0.125` at 48 kHz is 6 kHz.
-They are not in seconds and hertz because a sidecar can correct the sample
-rate of a recording, and what you marked should stay where it is in the sound
-when that happens. [Reading recordings in Python](https://github.com/gbeckers/sound/blob/main/docs/library.md) shows how to
-get them in seconds, hertz and time of day, as a table that pandas or R takes.
-Keys that you add to the file or to an annotation yourself are kept.
+New documents record the source and its layout. When opening an existing
+document, the browser checks the layout, frame bounds and channel indices.
+For example, if you reorder the segments of a recording, the browser reports
+the mismatch and protects the document from editing. These checks do not
+compare audio samples.
+
+The status line identifies documents from a different source with a compatible
+layout. It also warns about unbound documents, for which only bounds can be
+checked. Verify that these annotations belong to the recording before editing.
+Edits preserve the original association.
+
+Times are frame positions and frequency bounds are fractions of the sample
+rate. A sample rate correction therefore keeps the markers on the same
+samples. See the [annotation format](https://github.com/gbeckers/sound/blob/main/docs/annotation-format.md)
+for details on IDs, coordinates, user metadata and application extensions.
+
+### Exporting intervals
 
 To use the annotations in Raven (Raven Pro or Raven Lite), choose **File ▸
 Export annotations for Raven…**. It writes a selection table,
@@ -340,6 +343,8 @@ Export annotations for Raven…**. It writes a selection table,
 recording; the label is in its **Label** column and the note in **Note**.
 The table is a copy for Raven: the annotations file stays what the browser
 reads and writes, so export again after you change annotations.
+Raven export requires intervals. If the document contains any points,
+the browser explains why it cannot export them and leaves the target untouched.
 
 Raven reads the audio files themselves and knows nothing of a sidecar. The
 table is therefore written by the sample rate that the files state, also when
@@ -347,10 +352,8 @@ the sidecar corrects it, so that the selections are in the right place in
 Raven. For the same reason, time between the files of a recording in which
 nothing was recorded is not counted.
 
-Annotations made with **Annotate selection…** are of all channels; those
-made in the annotation mode of the [sound lab](lab.md) are of one. They belong to the recording as
-it is put together: if you later add a file before the others in its sidecar,
-they are no longer in the right place.
+Points and intervals created in the browser apply to all channels.
+A marker assigned to one channel by another program appears only in that channel.
 
 ### Annotations made by other programs
 
@@ -361,22 +364,18 @@ shows such annotations as they are:
 
 - an annotation that others are parts of is drawn as a bar along the top of
   the spectrogram, with its label, over a light band;
-- a box whose edges were found in the sound has a solid outline, and one
-  whose edges were placed by hand an orange one; flags are marked by their
-  first letter at the bottom of a box;
+- flags are marked by their first letter at the bottom of an interval;
 - **pointing at an annotation** says what it is: its level and label, what it
   is a part of, how many parts it has, its flags and its note. The menu of
   the right mouse button says the same.
 
-What you do to them here keeps the rest as it was: a label or note that you
-edit leaves the level, the parts and the settings of an annotation in place,
-and the settings that the lab keeps in the file for the recording are written
-back unchanged. Removing an annotation that others are parts of leaves the
-parts, which then say that what they were a part of is gone. Ctrl+Z takes
-back any change to the annotations, and Ctrl+Shift+Z makes it again.
+Editing a label or note preserves the annotation ID, hierarchy, user metadata
+and application extensions. To avoid breaking parent links, you can remove a
+parent only after removing its parts. Ctrl+Z undoes an annotation edit and
+Ctrl+Shift+Z redoes it. Tool settings are kept separately from that history.
 
-`sound-browser --variant NAME` keeps the annotations in a file of their own,
-`<stem>.<NAME>.annot.json`, apart from those of others.
+Use `sound-browser --variant NAME` to keep a separate document, for example
+`night.wav.joan.annot.json` for the variant `joan`.
 
 ## Channels
 

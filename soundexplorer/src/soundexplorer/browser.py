@@ -113,6 +113,7 @@ from PySide6.QtWidgets import (
 
 from sound import (
     Annotation,
+    AnnotationFile,
     Sound,
     WriteResult,
     annotations_path,
@@ -121,7 +122,6 @@ from sound import (
     open_sound,
     raven_selections_path,
     read_annotation_file,
-    write_annotations,
     write_raven_selections,
 )
 
@@ -1186,13 +1186,14 @@ class SpectrogramView(QWidget):
             return " ".join(w for w in (a.level or "annotation", label) if w)
 
         parts = [name(annotation)]
+        if annotation.is_point:
+            parts.append(f"point at frame {annotation.start}")
         if annotation.parent:
             whole = next(
                 (a for a in self.annotations if a.id == annotation.parent), None
             )
-            parts.append(
-                f"part of {name(whole)}" if whole else "part of one that is gone"
-            )
+            if whole is not None:
+                parts.append(f"part of {name(whole)}")
         count = sum(1 for a in self.annotations if a.parent == annotation.id != "")
         if count:
             parts.append(f"{count} part{'' if count == 1 else 's'}")
@@ -1215,7 +1216,8 @@ class SpectrogramView(QWidget):
             return None
         plot = self._plot_rect(lane)
         left = max(self._x_of(annotation.start), plot.left())
-        right = min(self._x_of(annotation.stop), plot.right())
+        end = annotation.start if annotation.stop is None else annotation.stop
+        right = min(self._x_of(end), plot.right())
         top, bottom = plot.top(), plot.bottom()
         if annotation.low is not None and annotation.high is not None:
             top = max(self._y_of(annotation.high * sound.samplerate, lane), top)
@@ -1287,18 +1289,21 @@ class SpectrogramView(QWidget):
             if box is None:
                 continue
             chosen = index == self.highlighted
+            if annotation.is_point:
+                x = min(box.left(), plot.right() - 0.5)
+                painter.setPen(QPen(colormap.ink, 2 if chosen else 1))
+                painter.drawLine(QPointF(x, box.top()), QPointF(x, box.bottom()))
+                if annotation.label:
+                    painter.drawText(
+                        QPointF(x + 3, box.top() + metrics.ascent()), annotation.label
+                    )
+                continue
             if self._is_span(annotation):
                 self._paint_span(painter, plot, box, annotation, chosen, colormap)
                 continue
-            if annotation.edges == "hand":
-                pen = QPen(_HAND, 2 if chosen else 1)
-            elif annotation.edges:
-                pen = QPen(colormap.ink if chosen else line, 2 if chosen else 1)
-            elif chosen:
-                pen = QPen(colormap.ink, 2)
-            else:
-                pen = QPen(line, 1, Qt.PenStyle.DashLine)
-            painter.setPen(pen)
+            painter.setPen(
+                QPen(colormap.ink, 2) if chosen else QPen(line, 1, Qt.PenStyle.DashLine)
+            )
             if annotation.level in self.hatched_levels:
                 hatch = QColor(colormap.ink)
                 hatch.setAlpha(70)
@@ -2404,10 +2409,9 @@ class BrowserPanel(QStackedWidget):
       :attr:`annotations_error`, :meth:`store_annotations`,
       :meth:`remove_annotation`, :meth:`select_annotation`, :meth:`undo`,
       :meth:`redo`, and the signal :attr:`annotations_changed`;
-    - settings that an annotations file keeps for the tool, which the panel
-      does not look into: :attr:`annotation_settings`,
-      :meth:`set_annotation_settings`, :meth:`refuse_annotations`, and the
-      signal :attr:`annotation_settings_changed`;
+    - tool data in :attr:`annotation_document`, updated with
+      :meth:`set_annotation_extension`, and the signal
+      :attr:`annotation_settings_changed`;
     - room in the panel: :meth:`add_below_view`, :meth:`add_settings`,
       :meth:`add_status` and :meth:`refresh_status`;
     - what lasts between sessions: :attr:`store`, and the signals
@@ -2418,7 +2422,7 @@ class BrowserPanel(QStackedWidget):
     saved = Signal(Path)
     #: Emitted when the annotations are other ones: read, written or undone.
     annotations_changed = Signal()
-    #: Emitted when :attr:`annotation_settings` are other ones.
+    #: Emitted on opening a document or changing any document extension.
     annotation_settings_changed = Signal()
     #: Emitted when the settings of the picture have been changed.
     settings_changed = Signal()
@@ -2490,20 +2494,15 @@ class BrowserPanel(QStackedWidget):
         #: is a recording that has a file; and what they are.
         self.annotations_file: Path | None = None
         self.annotations: list[Annotation] = []
-        #: The settings that the annotations file keeps of the recording, by
-        #: name (its ``snap``); ``None`` if it keeps none. They are those of
-        #: the program that finds edges in the sound: they are kept as they
-        #: are, and written back with the annotations.
-        self.annotation_settings: Mapping[str, Any] | None = None
-        # Other keys of the annotations file, written back as they were.
-        self._annotations_extra: Mapping[str, Any] = {}
+        self._annotation_document = AnnotationFile()
+        self._annotation_notice = ""
         #: Why the annotations file is not used, or ``""``. It is not written
         #: then: it is someone's work.
         self.annotations_error = ""
         # What tools add to the status line: see :meth:`add_status`.
         self._status_notes: list[Callable[[], str]] = []
         #: Kept apart from the others: annotations are then read from and
-        #: written to ``<stem>.<variant>.annot.json``. See
+        #: written to ``<filename>.<variant>.annot.json``. See
         #: :func:`sound.annotations_path`; set it before a recording is opened.
         self.variant: str | None = None
         # What the annotations were before each change, and after each undo.
@@ -2611,6 +2610,8 @@ class BrowserPanel(QStackedWidget):
             text = f"⚠ {self.player.error} · {text}"
         if self.annotations_error:
             text = f"⚠ {self.annotations_error} · {text}"
+        elif self._annotation_notice:
+            text = f"{self._annotation_notice} · {text}"
         for note in reversed(self._status_notes):
             said = note()
             if said:
@@ -2677,58 +2678,87 @@ class BrowserPanel(QStackedWidget):
 
     # --- annotations -----------------------------------------------------
 
+    @property
+    def annotation_document(self) -> AnnotationFile:
+        """The complete document, including its source, user data and extensions."""
+        return self._annotation_document
+
     def _load_annotations(self) -> None:
-        """Take the annotations of the recording that is shown from their file."""
-        self.annotations, self.annotations_error = [], ""
-        self.annotation_settings, self._annotations_extra = None, {}
-        path = self.source.path if self.source else None
-        path = path or getattr(self.sound, "path", None)  # of a Sound that was given
+        """Open only the document for this exact source and variant."""
+        self.annotations_error = self._annotation_notice = ""
+        self._annotation_document = AnnotationFile()
+        sound = self.sound
+        path = sound.source_path if sound is not None else None
         self.annotations_file = annotations_path(path, self.variant) if path else None
-        if self.annotations_file is not None and self.annotations_file.exists():
+        if self.annotations_file is not None and sound is not None:
             try:
-                read = read_annotation_file(self.annotations_file)
-                self.annotations = list(read.annotations)
-                self.annotation_settings = read.snap
-                self._annotations_extra = read.extra
+                if self.annotations_file.exists():
+                    document = read_annotation_file(self.annotations_file, sound=sound)
+                    status = document.compare_source(sound).status
+                    if status == "unbound":
+                        self._annotation_notice = (
+                            "Unbound annotations · bounds checked only"
+                        )
+                    elif status == "compatible":
+                        self._annotation_notice = "Annotations from a compatible source"
+                else:
+                    document = AnnotationFile.from_sound(sound)
+                self._annotation_document = document
             except (OSError, ValueError) as e:
-                # Not written over then: it is someone's work.
                 self.annotations_error = f"Annotations cannot be read: {e}"
+        self.annotations = list(self.annotation_document.annotations)
         self._undone, self._redone = [], []
         self.view.set_annotations(self.annotations)
         self.annotations_changed.emit()
         self.annotation_settings_changed.emit()
+        self._view_changed()
 
-    def set_annotation_settings(self, settings: Mapping[str, Any] | None) -> bool:
-        """Keep other settings of the recording in its annotations file.
-
-        They are the settings by name of the program that finds edges (the
-        ``snap`` of the file), or ``None`` for none. They are written at
-        once, without what can be undone: they say how annotations are to be
-        made, not what they are. Returns whether they were kept; not if the
-        file could not be read, since it is not written over then.
-        """
-        if self.annotations_error:
-            return False
-        settings = None if settings is None else dict(settings)
-        file = self.annotations_file
-        if file is not None and (
-            settings is not None or self.annotations or file.exists()
+    def _save_document(self, **changes: Any) -> bool:
+        """Commit in-memory changes only after validation and a successful write."""
+        if (
+            self.annotations_file is None
+            or self.annotations_error
+            or self.sound is None
         ):
-            try:
-                write_annotations(
-                    file,
-                    self.annotations,
-                    snap=settings,
-                    extra=self._annotations_extra,
-                )
-            except (OSError, ValueError) as e:
-                QMessageBox.warning(
-                    self, "Annotations", f"The settings were not saved.\n\n{e}"
-                )
-                return False
-        self.annotation_settings = settings
+            return False
+        try:
+            document = dataclasses.replace(self.annotation_document, **changes)
+            document.validate(self.sound)
+            document.write(self.annotations_file)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(
+                self, "Annotations", f"The annotations were not saved.\n\n{e}"
+            )
+            return False
+        self._annotation_document = document
+        return True
+
+    def set_annotation_extension(
+        self, name: str, data: Mapping[str, Any] | None
+    ) -> bool:
+        """Save one tool's document extension outside undo history. None removes it."""
+        if self.annotations_file is None or self.annotations_error:
+            return False
+        extensions = dict(self.annotation_document.extensions)
+        if data is None:
+            if name not in extensions:
+                return True
+            del extensions[name]
+        else:
+            extensions[name] = data
+        if not self._save_document(extensions=extensions):
+            return False
         self.annotation_settings_changed.emit()
         return True
+
+    @property
+    def annotation_settings(self) -> Mapping[str, Any] | None:
+        """The default settings extension for tools using the original panel API."""
+        return self.annotation_document.extensions.get("settings")
+
+    def set_annotation_settings(self, settings: Mapping[str, Any] | None) -> bool:
+        """Set the default settings extension. New tools should use their own name."""
+        return self.set_annotation_extension("settings", settings)
 
     def refuse_annotations(self, reason: str) -> None:
         """Do not use the annotations file of the recording, and say why.
@@ -2738,7 +2768,8 @@ class BrowserPanel(QStackedWidget):
         file is not written, as when it cannot be read.
         """
         self.annotations = []
-        self.annotation_settings, self._annotations_extra = None, {}
+        self._annotation_document = AnnotationFile()
+        self._annotation_notice = ""
         self.annotations_error = f"Annotations cannot be read: {reason}"
         self._undone, self._redone = [], []
         self.view.set_annotations(self.annotations)
@@ -2755,24 +2786,12 @@ class BrowserPanel(QStackedWidget):
         before can be had back with :meth:`undo`, unless this is an undo or
         redo itself (``undoing``).
         """
-        if self.annotations_file is None or self.annotations_error:
-            return False
-        try:
-            write_annotations(
-                self.annotations_file,
-                annotations,
-                snap=self.annotation_settings,
-                extra=self._annotations_extra,
-            )
-        except (OSError, ValueError) as e:
-            QMessageBox.warning(
-                self, "Annotations", f"The annotations were not saved.\n\n{e}"
-            )
+        if not self._save_document(annotations=tuple(annotations)):
             return False
         if not undoing:
             self._undone.append(self.annotations)
             self._redone = []
-        self.annotations = list(annotations)
+        self.annotations = list(self.annotation_document.annotations)
         self.view.set_annotations(self.annotations)
         self.annotations_changed.emit()
         self._view_changed()
@@ -2820,12 +2839,28 @@ class BrowserPanel(QStackedWidget):
             label=label,
             note=note,
         )
-        kept = sorted([*self.annotations, annotation], key=lambda a: (a.start, a.stop))
+        return self._insert_annotation(annotation)
+
+    def annotate_point(self, frame: float, label: str = "", note: str = "") -> bool:
+        """Mark the nearest frame boundary on all channels without a duration."""
+        if self.sound is None or not 0 <= frame <= self.sound.nframes:
+            return False
+        return self._insert_annotation(
+            Annotation.of(self.sound, frame, label=label, note=note)
+        )
+
+    def _insert_annotation(self, annotation: Annotation) -> bool:
+        kept = sorted(
+            [*self.annotations, annotation],
+            key=lambda a: (a.start, a.start if a.stop is None else a.stop),
+        )
         return self.store_annotations(kept)
 
     def remove_annotation(self, index: int) -> bool:
-        """Take an annotation out of the file; returns whether it was."""
+        """Remove an annotation unless it still has children."""
         if not 0 <= index < len(self.annotations):
+            return False
+        if any(a.parent == self.annotations[index].id for a in self.annotations):
             return False
         kept = self.annotations[:index] + self.annotations[index + 1 :]
         return self.store_annotations(kept)
@@ -2835,6 +2870,8 @@ class BrowserPanel(QStackedWidget):
         if self.sound is None or not 0 <= index < len(self.annotations):
             return
         a, rate = self.annotations[index], self.sound.samplerate
+        if a.stop is None:
+            return  # the selection is always an interval
         if a.low is None or a.high is None:
             self.view.select(a.start, a.stop)
         else:
@@ -2914,7 +2951,7 @@ class BrowserPanel(QStackedWidget):
         target = Path(target)
         try:
             write_raven_selections(target, self.annotations, self.sound)
-        except OSError as e:
+        except (OSError, ValueError) as e:
             QMessageBox.warning(
                 self, "Export annotations for Raven", f"Nothing was written.\n\n{e}"
             )
@@ -2935,7 +2972,10 @@ class BrowserPanel(QStackedWidget):
         """Ask where to write the selection table for Raven, and write it."""
         if self.annotations_file is None or not self.annotations:
             return
-        suggestion = raven_selections_path(self.annotations_file)
+        source = self.sound.source_path if self.sound is not None else None
+        suggestion = raven_selections_path(
+            self.annotations_file if self.variant or source is None else source
+        )
         name, _ = QFileDialog.getSaveFileName(
             self,
             "Export annotations for Raven",
@@ -2954,13 +2994,30 @@ class BrowserPanel(QStackedWidget):
         if index is not None:
             annotation = self.annotations[index]
             name = f"“{annotation.label}”" if annotation.label else "annotation"
-            menu.addAction(f"Select {name}", lambda: self.select_annotation(index))
+            if not annotation.is_point:
+                menu.addAction(f"Select {name}", lambda: self.select_annotation(index))
             menu.addAction("Edit label and note…", lambda: self.choose_edit(index))
-            menu.addAction(f"Remove {name}", lambda: self.remove_annotation(index))
+            if any(a.parent == annotation.id for a in self.annotations):
+                menu.addAction("Remove the parts first").setEnabled(False)
+            else:
+                menu.addAction(f"Remove {name}", lambda: self.remove_annotation(index))
             menu.addSeparator()
             menu.addAction(self.view.describe_annotation(index)).setEnabled(False)
             menu.addSeparator()
         menu.addAction(self.annotate_action)
+        frame = self.view._frame_at(position.x())
+        if (
+            self.annotations_file
+            and not self.annotations_error
+            and self.view.start <= frame <= self.view.stop
+        ):
+
+            def mark_point() -> None:
+                answer = self._ask_annotation("Annotate point")
+                if answer is not None:
+                    self.annotate_point(frame, *answer)
+
+            menu.addAction("Annotate point here…", mark_point)
         menu.exec(self.view.mapToGlobal(position))
 
     # --- saving ----------------------------------------------------------
@@ -3850,7 +3907,7 @@ def take_options(
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the browser; an optional first argument is the file to show.
 
-    ``--variant NAME`` keeps the annotations in ``<stem>.<NAME>.annot.json``,
+    ``--variant NAME`` keeps the annotations in ``<filename>.<NAME>.annot.json``,
     apart from those of others.
     """
     argv, options = take_options(list(sys.argv if argv is None else argv))

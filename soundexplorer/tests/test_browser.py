@@ -1172,10 +1172,10 @@ def test_a_long_calibrated_amount_is_not_cut_off_beside_the_oscillogram(app, wav
 
 
 def test_a_selection_is_kept_as_an_annotation_beside_the_recording(window, wav, app):
-    from sound import Annotation, read_annotations
+    from sound import Annotation, read_annotation_file, read_annotations
 
     panel, view = window.panel, window.panel.view
-    file = wav.with_name("rec.annot.json")
+    file = wav.with_name("rec.wav.annot.json")
     assert panel.annotations_file == file and not file.exists()
     assert not panel.annotate_action.isEnabled()  # nothing is selected
     before = window.grab().toImage()
@@ -1185,13 +1185,24 @@ def test_a_selection_is_kept_as_an_annotation_beside_the_recording(window, wav, 
     assert panel.annotate(" song ", "a note")
     view.select(1000, 2000)  # of all frequencies, and earlier
     assert panel.annotate("tick")
+    saved = read_annotation_file(file, sound=panel.sound)
+    assert saved.compare_source(panel.sound).status == "match"
+    tick, song = saved.annotations
+    assert tick.id and song.id and tick.id != song.id
     assert (
         read_annotations(file)
         == panel.annotations
         == [
-            Annotation(1000, 2000, label="tick"),
+            Annotation(1000, 2000, label="tick", id=tick.id),
             Annotation(
-                24000, 36000, 2000 / 48000, 4000 / 48000, None, "song", "a note"
+                24000,
+                36000,
+                2000 / 48000,
+                4000 / 48000,
+                None,
+                "song",
+                "a note",
+                id=song.id,
             ),
         ]
     )
@@ -1223,7 +1234,7 @@ def test_a_selection_is_kept_as_an_annotation_beside_the_recording(window, wav, 
 def test_annotations_are_shown_when_a_recording_is_opened(app, wav):
     from sound import Annotation, write_annotations
 
-    file = wav.with_name("rec.annot.json")
+    file = wav.with_name("rec.wav.annot.json")
     write_annotations(file, [Annotation(100, 200, label="a", channel=1)])
     window = BrowserWindow(wav)
     window.show()
@@ -1240,7 +1251,7 @@ def test_annotations_are_shown_when_a_recording_is_opened(app, wav):
 
 
 def test_annotations_that_cannot_be_read_are_not_written_over(app, wav):
-    file = wav.with_name("rec.annot.json")
+    file = wav.with_name("rec.wav.annot.json")
     broken = (
         '{"format": "sound-annotations", "version": 1,\n'
         ' "annotations": [{"start_frame": 5, "stop_frame": 2}]}\n'
@@ -1284,12 +1295,20 @@ def test_label_and_note_of_an_annotation_are_edited(app, wav, monkeypatch):
     from sound import Annotation, read_annotations, write_annotations
     from soundexplorer import browser
 
-    file = wav.with_name("rec.annot.json")
+    file = wav.with_name("rec.wav.annot.json")
     write_annotations(
         file,
         [
             Annotation(
-                100, 200, 0.1, 0.2, 1, "song", "first", {"species": "Parus major"}
+                100,
+                200,
+                0.1,
+                0.2,
+                1,
+                "song",
+                "first",
+                id="bird",
+                usermetadata={"species": "Parus major"},
             ),
             Annotation(300, 400, label="call"),
         ],
@@ -1300,8 +1319,18 @@ def test_label_and_note_of_an_annotation_are_edited(app, wav, monkeypatch):
         9, "x", ""
     )
     edited, other = read_annotations(file)
-    assert edited == Annotation(100, 200, 0.1, 0.2, 1, "alarm", "second")
-    assert edited.extra == {"species": "Parus major"} and other.label == "call"
+    assert edited == Annotation(
+        100,
+        200,
+        0.1,
+        0.2,
+        1,
+        "alarm",
+        "second",
+        id="bird",
+        usermetadata={"species": "Parus major"},
+    )
+    assert edited.usermetadata == {"species": "Parus major"} and other.label == "call"
 
     # The dialog starts from what it is, and offers the other labels.
     seen = {}
@@ -1367,7 +1396,7 @@ def test_annotations_are_exported_for_raven(window, wav, monkeypatch):
 
 def _structured(wav):
     """A song with two syllables, as a program that knows levels writes them."""
-    from sound import Annotation, write_annotations
+    from sound import Annotation, AnnotationFile, write_annotations
 
     settings = {"threshold_db": 9.0, "hop": 32}
     annotations = [
@@ -1382,15 +1411,20 @@ def _structured(wav):
             parent="s1",
             label="A",
             flags="shifted overlapped",
-            edges="snap",
-            snap=settings,
+            extensions={"lab": {"edges": "snap", "snap": settings}},
             note="clear",
         ),
         Annotation(20000, 23000, 0.05, 0.08, id="y2", level="syllable", parent="s1"),
         Annotation(40000, 42000, id="n1", level="noise"),
     ]
-    file = wav.with_name("rec.annot.json")
-    write_annotations(file, annotations, snap=settings, extra={"made_by": "lab"})
+    file = wav.with_name("rec.wav.annot.json")
+
+    write_annotations(
+        file,
+        AnnotationFile(
+            annotations, extensions={"lab": settings}, usermetadata={"made_by": "lab"}
+        ),
+    )
     return file, annotations, settings
 
 
@@ -1408,10 +1442,9 @@ def test_levels_and_parts_are_shown_as_the_annotations_say(app, wav):
     assert view.describe_annotation(2) == "syllable · part of song “1”"
     assert view.describe_annotation(3) == "noise"
     assert view.describe_annotation(9) == ""
-    # One whose whole has been taken away says so, and is drawn as before.
-    window.panel.remove_annotation(0)
-    assert "part of one that is gone" in view.describe_annotation(0)
-    assert not any(view._is_span(a) for a in view.annotations)
+    # Removing a parent would leave dangling links.
+    assert not window.panel.remove_annotation(0)
+    assert window.panel.annotations == annotations
     # Pointing at one says what it is.
     from PySide6.QtGui import QHelpEvent
     from PySide6.QtWidgets import QToolTip
@@ -1419,12 +1452,11 @@ def test_levels_and_parts_are_shown_as_the_annotations_say(app, wav):
     at = QPoint(round(view._x_of(21000)), round(view._y_of(3000)))
     help_event = QHelpEvent(QEvent.Type.ToolTip, at, view.mapToGlobal(at))
     assert view.event(help_event) and help_event.isAccepted()
-    assert QToolTip.text() == view.describe_annotation(1)
+    assert QToolTip.text() == view.describe_annotation(2)
     nowhere = QPoint(round(view._x_of(46000)), round(view._y_of(3000)))
     help_event = QHelpEvent(QEvent.Type.ToolTip, nowhere, view.mapToGlobal(nowhere))
     assert view.event(help_event) and not help_event.isAccepted()
     # A program that knows the levels can say how they are drawn.
-    assert window.panel.undo()
     view.set_levels(span={"noise"})
     assert [view._is_span(a) for a in view.annotations] == [True, False, False, True]
     window.close()
@@ -1439,26 +1471,37 @@ def test_what_another_program_keeps_in_the_file_stays_there(app, wav):
     file, annotations, settings = _structured(wav)
     window = BrowserWindow(wav)
     panel = window.panel
-    assert panel.annotation_settings == settings
+    assert panel.annotation_document.extensions["lab"] == settings
+    assert "Unbound annotations" in panel.status.text()
     panel.view.select(1000, 2000)
     assert panel.annotate("tick")
     assert panel.edit_annotation(2, "B", "relabelled")
     read = read_annotation_file(file)
-    assert read.snap == settings and read.extra == {"made_by": "lab"}
-    assert json.loads(file.read_text())["snap"] == settings
+    assert read.extensions["lab"] == settings and read.usermetadata == {
+        "made_by": "lab"
+    }
+    assert json.loads(file.read_text())["extensions"]["lab"] == settings
+    assert read.source is None
     kept = {a.id: a for a in read.annotations}
     assert kept["y1"] == dataclasses.replace(
         annotations[1], label="B", note="relabelled"
     )
-    assert kept["y1"].snap == settings and kept["y1"].parent == "s1"
-    assert kept["s1"] == annotations[0] and kept[""].label == "tick"
+    assert (
+        kept["y1"].extensions["lab"]["snap"] == settings and kept["y1"].parent == "s1"
+    )
+    assert kept["s1"] == annotations[0] and read.annotations[0].label == "tick"
     window.close()
 
 
 def test_settings_of_a_tool_are_kept_in_the_annotations_file(app, wav, monkeypatch):
-    from sound import Annotation, read_annotation_file, write_annotations
+    from sound import (
+        Annotation,
+        AnnotationFile,
+        read_annotation_file,
+        write_annotations,
+    )
 
-    file = wav.with_name("rec.annot.json")
+    file = wav.with_name("rec.wav.annot.json")
     window = BrowserWindow(wav)
     panel = window.panel
     told = []
@@ -1468,13 +1511,13 @@ def test_settings_of_a_tool_are_kept_in_the_annotations_file(app, wav, monkeypat
     assert panel.set_annotation_settings(given)
     given["hop"] = 64  # what was given is not what is kept
     assert panel.annotation_settings == {"hop": 32} and told == [1]
-    assert read_annotation_file(file).snap == {"hop": 32}
+    assert read_annotation_file(file).extensions["settings"] == {"hop": 32}
     # Not a change that is undone; written back with the annotations.
     assert not panel.undo()
     assert panel.store_annotations([Annotation(0, 10)])
-    assert read_annotation_file(file).snap == {"hop": 32}
+    assert read_annotation_file(file).extensions["settings"] == {"hop": 32}
     assert panel.set_annotation_settings(None)
-    assert read_annotation_file(file).snap is None
+    assert "settings" not in read_annotation_file(file).extensions
     # What JSON does not hold is not written, and not kept.
     warned = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *a: warned.append(a[2]))
@@ -1483,7 +1526,10 @@ def test_settings_of_a_tool_are_kept_in_the_annotations_file(app, wav, monkeypat
     window.close()
 
     # A tool that cannot work with a file has it left alone.
-    write_annotations(file, [Annotation(0, 10)], snap={"loud": 3})
+
+    write_annotations(
+        file, AnnotationFile((Annotation(0, 10),), extensions={"settings": {"loud": 3}})
+    )
     text = file.read_text()
     window = BrowserWindow(wav)
     panel = window.panel
@@ -1557,3 +1603,156 @@ def test_options_are_taken_out_of_the_command(app):
         "&Redo",
     ]
     window.close()
+
+
+def test_point_annotations_keep_their_positions_and_ids(window, wav, monkeypatch):
+    from sound import read_annotation_file
+
+    panel = window.panel
+    view = panel.view
+    view.select(12000, 24000)
+    assert panel.annotate("interval")
+    assert panel.annotate_point(12000.2, "start")
+    assert panel.annotate_point(panel.sound.nframes, "end")
+    assert not panel.annotate_point(panel.sound.nframes + 1)
+    first, interval, last = panel.annotations
+    assert first.start == interval.start == 12000 and first.is_point
+    assert last.is_point and last.start == 96000
+    assert not window.grab().isNull()
+    assert view.annotation_at(view._x_of(12000), view._y_of(5000)) == 0
+    assert view.annotation_at(view._x_of(96000), view._y_of(5000)) == 2
+    assert "point at frame 96000" in view.describe_annotation(2)
+    assert panel.edit_annotation(0, "onset", "marker")
+    assert panel.undo() and panel.annotations[0] == first
+    assert panel.redo()
+    saved = read_annotation_file(wav.with_name("rec.wav.annot.json"), sound=panel.sound)
+    assert saved.annotations[0] == dataclasses.replace(
+        first, label="onset", note="marker"
+    )
+
+    # Raven cannot represent points. Do not truncate an existing table.
+    target = wav.with_suffix(".txt")
+    target.write_text("unchanged", encoding="utf-8")
+    warned = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: warned.append(a[2]))
+    assert not panel.export_raven(target)
+    assert "point" in warned[0] and target.read_text(encoding="utf-8") == "unchanged"
+
+
+def test_annotation_source_from_an_open_sidecar_and_variant(app, wav):
+    from sound import read_annotation_file, write_sidecar
+
+    sidecar = write_sidecar(wav, samplerate=47999.5)
+    with open_sound(sidecar) as sound:
+        window = BrowserWindow()
+        panel = window.panel
+        panel.variant = "joan"
+        panel.show_sound(sound)
+        assert panel.annotations_file == wav.with_name("rec.sound.yaml.joan.annot.json")
+        assert panel.annotate_point(42, "mark")
+        document = read_annotation_file(panel.annotations_file, sound=sound)
+        assert document.source.path == sidecar
+        assert not wav.with_name("rec.wav.joan.annot.json").exists()
+        window.close()
+
+
+def test_annotation_edits_preserve_compatible_source_and_extensions(app, wav):
+    from sound import (
+        Annotation,
+        AnnotationFile,
+        annotations_path,
+        read_annotation_file,
+        write_sidecar,
+    )
+
+    sidecar = write_sidecar(wav, samplerate=47999.5)
+    path = annotations_path(sidecar)
+    item = Annotation(0, 100, annotator="Joan", extensions={"other": {"score": 3}})
+    with open_sound(wav) as audio:
+        original = AnnotationFile.from_sound(
+            audio,
+            [item],
+            usermetadata={"site": "A"},
+            extensions={"other": {"items": [1]}},
+        )
+        original.write(path)
+    window = BrowserWindow(sidecar)
+    panel = window.panel
+    assert "compatible source" in panel.status.text()
+    assert panel.edit_annotation(0, "new", "")
+    assert panel.set_annotation_extension("example", {"v": 2})
+    assert panel.undo()
+    kept = read_annotation_file(path)
+    assert kept.annotations == original.annotations and kept.source == original.source
+    assert kept.usermetadata == original.usermetadata
+    assert kept.extensions == {"other": {"items": [1]}, "example": {"v": 2}}
+    assert panel.redo()
+    assert panel.set_annotation_extension("example", None)
+    assert read_annotation_file(path) == original.replace(item.id, label="new")
+    window.close()
+
+
+def test_annotations_for_reordered_files_are_protected(app, wav):
+    from sound import Annotation, AnnotationFile, annotations_path, write_sidecar
+
+    other = wav.with_name("other.wav")
+    other.write_bytes(wav.read_bytes())
+    sidecar = write_sidecar([wav, other])
+    path = annotations_path(sidecar)
+    with open_sound(sidecar) as audio:
+        AnnotationFile.from_sound(audio, [Annotation(5, 10)]).write(path)
+    before = path.read_bytes()
+    write_sidecar([other, wav], sidecar, overwrite=True)
+    window = BrowserWindow(sidecar)
+    panel = window.panel
+    assert "layout changed" in panel.annotations_error
+    assert not panel.annotations and not panel.annotate_point(5)
+    assert not panel.set_annotation_extension("tool", {"v": 1})
+    assert path.read_bytes() == before
+    window.close()
+
+
+def test_failed_annotation_save_leaves_document_and_history(window, monkeypatch):
+    from sound import AnnotationFile
+
+    panel = window.panel
+    assert panel.annotate_point(0)
+    before = panel.annotation_document
+    warned = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: warned.append(a[2]))
+
+    def fail(*args):
+        raise OSError("no space")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AnnotationFile, "write", fail)
+        assert not panel.edit_annotation(0, "new", "")
+        assert not panel.undo()
+        assert panel.annotation_document == before
+        assert tuple(panel.annotations) == before.annotations
+        assert not panel.redo()
+    assert len(warned) == 2
+    assert panel.undo() and panel.annotations == []
+    assert panel.redo() and panel.annotation_document == before
+
+
+def test_annotation_point_from_context_menu(window, monkeypatch):
+    from soundexplorer import browser
+
+    panel = window.panel
+    view = panel.view
+    click = QPoint(round(view._x_of(12000)), round(view._y_of(5000)))
+
+    class PointMenu(browser.QMenu):
+        def exec(self, position):
+            action = next(
+                a for a in self.actions() if a.text() == "Annotate point here…"
+            )
+            action.trigger()
+
+    monkeypatch.setattr(browser, "QMenu", PointMenu)
+    monkeypatch.setattr(panel, "_ask_annotation", lambda title: ("event", "first"))
+    panel._show_view_menu(click)
+    (point,) = panel.annotations
+    assert point.start == round(view._frame_at(click.x())) and point.is_point
+    assert (point.label, point.note) == ("event", "first")
