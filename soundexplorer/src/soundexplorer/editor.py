@@ -58,6 +58,7 @@ from sound import (
     default_sidecar_path,
     describe,
     format_duration,
+    format_sidecar_yaml,
     load_sidecar,
     relative_file_name,
     save_sidecar,
@@ -137,6 +138,7 @@ class EditorPanel(QWidget):
     ) -> None:
         super().__init__(parent)
         self._path: Path | None = None
+        self._original: Sidecar | None = None
         self._draft = _Draft()
         self._facts: dict[Path, _FileFacts] = {}
         self._dirty = False
@@ -166,6 +168,12 @@ class EditorPanel(QWidget):
         layout.setContentsMargins(6, 6, 6, 6)
         layout.addWidget(splitter, 1)
         layout.addWidget(self.result)
+        notice = QLabel(
+            "Saving changes removes YAML comments and custom formatting. "
+            "Keep notes in the comment field under Your own fields."
+        )
+        notice.setWordWrap(True)
+        layout.addWidget(notice)
 
         self._build_actions()
         self._set_dirty(False)
@@ -355,7 +363,7 @@ class EditorPanel(QWidget):
         # Free-form metadata
         self.usermetadata = QPlainTextEdit()
         self.usermetadata.setPlaceholderText(
-            "Anything else, as YAML, for example:\n\nexperiment: playback-07\ntrial: 3"
+            "Anything else, as YAML, for example:\n\nexperiment: playback-07\ntrial: 3\ncomment: Light rain"
         )
         self.usermetadata.textChanged.connect(self._changed)
         tabs.addTab(self.usermetadata, "Your own fields")
@@ -869,6 +877,7 @@ class EditorPanel(QWidget):
 
     def _load(self, sidecar: Sidecar | None) -> None:
         """Fill every widget from ``sidecar`` (``None`` empties the panel)."""
+        self._original = sidecar
         blank = sidecar is None
         sidecar = sidecar or Sidecar(segments=(Segment(("-",)),))
         self._loading = True
@@ -909,10 +918,7 @@ class EditorPanel(QWidget):
             value = location.get(key, "")
             edit.setText(value if isinstance(value, str) else f"{value:g}")
         if sidecar.usermetadata:
-            text = yaml.safe_dump(
-                dict(sidecar.usermetadata), sort_keys=False, allow_unicode=True
-            )
-            self.usermetadata.setPlainText(text)
+            self.usermetadata.setPlainText(format_sidecar_yaml(sidecar.usermetadata))
         else:
             self.usermetadata.setPlainText("")
         self.channels.setRowCount(0)
@@ -948,18 +954,22 @@ class EditorPanel(QWidget):
     def save_as(self, path: str | Path) -> bool:
         """Write the draft to ``path``; returns whether it was written.
 
-        An existing sidecar keeps its comments and layout: only the entries
-        that changed are rewritten.
+        Changed descriptions are rewritten without YAML comments.
         """
         path = Path(path)
         try:
-            sidecar = self.sidecar(path)
+            # Rebuilding an unedited draft can normalize paths and numeric types.
+            if not self._dirty and path == self._path and self._original is not None:
+                sidecar = self._original
+            else:
+                sidecar = self.sidecar(path)
             save_sidecar(sidecar, path)
         except (OSError, ValueError) as e:
             self.result.setText(f"⚠ Not saved: {e}")
             self.result.setStyleSheet("color: #b00020;")
             return False
         self._path = path
+        self._original = sidecar
         self._set_dirty(False)
         self.saved.emit(path)
         return True

@@ -1,5 +1,5 @@
 """Programs with windows for the ``sound`` library: explorer, browser,
-inspector and editor. They need PySide6, PyYAML and ruamel.yaml.
+inspector and editor. They need PySide6 and PyYAML.
 
 Importing this package needs none of those; what opens a window does.
 """
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 __all__ = ["browse"]
 
-_GUI_MODULES = ("PySide6", "yaml", "ruamel")  # what the windows need
+_GUI_MODULES = ("PySide6", "yaml")  # what the windows need
 
 
 def browse(

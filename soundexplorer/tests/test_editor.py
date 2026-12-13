@@ -9,7 +9,6 @@ from conftest import bext_chunk, ramp
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 pytest.importorskip("yaml")
-pytest.importorskip("ruamel.yaml")
 
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -222,7 +221,9 @@ def test_save_new_sidecar_with_relative_names(app, files, tmp_path):
     assert open_sound(path).nframes == 3000
 
 
-def test_open_edit_save_round_trip_keeps_comments(app, files, tmp_path):
+def test_unchanged_save_preserves_yaml_and_edits_keep_user_metadata(
+    app, files, tmp_path
+):
     path = tmp_path / "session.sound.yaml"
     path.write_text(
         "# my session\n"
@@ -237,7 +238,11 @@ def test_open_edit_save_round_trip_keeps_comments(app, files, tmp_path):
         "  recordist: Gabriël   # me\n"
         "  location: {latitude: 52.45}\n"
         "usermetadata:\n"
-        "  tag: 007\n",
+        "  tag: 007\n"
+        "  comment: |\n"
+        "    Session #7\n"
+        "    Windy\n"
+        '  code: "1e3"\n',
         encoding="utf-8",
     )
     window = EditorWindow(path)
@@ -250,7 +255,9 @@ def test_open_edit_save_round_trip_keeps_comments(app, files, tmp_path):
     assert window.panel.channels.item(1, 1).text() == "0.5"
     assert window.panel._metadata["recordist"].text() == "Gabriël"
     assert window.panel._location["latitude"].text() == "52.45"
-    assert window.panel.usermetadata.toPlainText() == "tag: '007'\n"
+    original = path.read_bytes()
+    assert window.panel.save()
+    assert path.read_bytes() == original
     before = load_sidecar(path)
     assert window.panel.sidecar(path) == before  # loading and reading back is lossless
 
@@ -258,12 +265,14 @@ def test_open_edit_save_round_trip_keeps_comments(app, files, tmp_path):
     assert window.windowTitle() == "session.sound.yaml * — Sidecar Editor"
     assert window.panel.save()
     assert window.windowTitle() == "session.sound.yaml — Sidecar Editor"
-    lines = path.read_text(encoding="utf-8").splitlines()
-    assert lines[0] == "# my session"
-    assert "  - [rec1.wav, rec2.wav]   # first" in lines
-    assert "samplerate: 999.5   # measured" in lines
-    assert "  recordist: G. Beckers # me" in lines  # comment kept, spacing not
-    assert load_sidecar(path).metadata["recordist"] == "G. Beckers"
+    assert "# my session" not in path.read_text(encoding="utf-8")
+    updated = load_sidecar(path)
+    assert updated.metadata["recordist"] == "G. Beckers"
+    assert updated.usermetadata == {
+        "tag": "007",
+        "comment": "Session #7\nWindy\n",
+        "code": "1e3",
+    }
 
 
 def test_opening_an_audio_file_starts_a_draft_for_it(app, files):

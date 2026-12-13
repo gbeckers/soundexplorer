@@ -8,7 +8,6 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 pytest.importorskip("yaml")
-pytest.importorskip("ruamel.yaml")
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest

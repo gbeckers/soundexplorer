@@ -1,6 +1,6 @@
 """Entry point of the ``soundlab`` command.
 
-The windows need Qt (PySide6) and packages for YAML. This module
+The windows need Qt (PySide6) and PyYAML. This module
 imports nothing but the standard library, so that the command started without
 them can say what is missing instead of failing with a traceback.
 """
@@ -11,7 +11,7 @@ import sys
 from collections.abc import Sequence
 from importlib import import_module
 
-_GUI_MODULES = ("PySide6", "yaml", "ruamel")  # what the windows need
+_GUI_MODULES = ("PySide6", "yaml")  # what the windows need
 
 _MESSAGE = """\
 {program} needs the Python module {module}, which is not installed.

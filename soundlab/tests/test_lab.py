@@ -8,7 +8,6 @@ import pytest
 
 pytest.importorskip("PySide6")
 pytest.importorskip("yaml")
-pytest.importorskip("ruamel.yaml")
 
 from PySide6.QtWidgets import QApplication
 

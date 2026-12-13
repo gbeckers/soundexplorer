@@ -203,9 +203,19 @@ metadata:
     longitude: -84.0447
 ```
 
-If you write comments in a sidecar, or order it in your own way, the editor
-keeps them when it saves: it only rewrites the entries that changed.
+Saving changes rewrites the YAML document. Comments beginning with `#`
+and custom formatting are lost. Saving an unchanged sidecar leaves the
+file untouched.
 
-Everything that a sidecar can hold is in the
-[design document](https://github.com/gbeckers/sound/blob/main/docs/design.md#sidecars). In Python, `write_sidecar` makes one;
-see [Reading recordings in Python](https://github.com/gbeckers/sound/blob/main/docs/library.md).
+To keep a long note, enter it under **Your own fields**. For example,
+
+```yaml
+comment: |
+  Rain stopped at 04:15.
+  The recorder stayed in place until sunrise.
+```
+
+This saves the text as `usermetadata.comment`. See the
+[sidecar specification](https://github.com/gbeckers/sound/blob/main/docs/sidecar-format.md)
+for the full format and [Reading recordings in Python](https://github.com/gbeckers/sound/blob/main/docs/library.md)
+for the Python interface.
