@@ -75,7 +75,14 @@ _AUDIO_FILTER = (
 _SIDECAR_FILTER = "Sidecars (*.yaml *.yml);;All files (*)"
 _TEXT_METADATA = ("recordist", "description", "recorder", "technique", "copyright")
 _LOCATION_NUMBERS = ("latitude", "longitude", "elevation")
-_COLUMNS = ("Segment / file", "Start", "Duration", "Channels", "Time in file")
+_COLUMNS = (
+    "Segment / file",
+    "Start",
+    "Duration",
+    "Channels",
+    "Time in file",
+    "Offset (frames)",
+)
 
 
 @dataclass
@@ -84,6 +91,7 @@ class _SegmentDraft:
 
     files: list[Path]
     start: str = ""
+    offset: str = ""
 
 
 @dataclass(frozen=True)
@@ -268,6 +276,13 @@ class EditorPanel(QWidget):
         tabs = QTabWidget()
 
         # Overrides
+        self.kind = QComboBox()
+        self.kind.addItem("Recording (missing audio between segments)", "recording")
+        self.kind.addItem("Sequence (silence between segments)", "sequence")
+        self.kind.currentIndexChanged.connect(self._kind_changed)
+        self.nframes = QLineEdit()
+        self.nframes.setPlaceholderText("End of the last segment")
+        self.nframes.textChanged.connect(self._changed)
         self.samplerate = QLineEdit()
         self.samplerate.setToolTip("Replaces the sample rate in the file headers")
         self.start = QLineEdit()
@@ -285,8 +300,10 @@ class EditorPanel(QWidget):
         )
         overrides = QWidget()
         form = QFormLayout(overrides)
+        form.addRow("Kind:", self.kind)
+        form.addRow("Total frames:", self.nframes)
         form.addRow("Sample rate (Hz):", self.samplerate)
-        form.addRow("Start of recording:", self.start)
+        form.addRow("Time of frame zero:", self.start)
         form.addRow("Time zone:", self.timezone)
         self.samplerate.textChanged.connect(self._changed)
         self.start.textChanged.connect(self._changed)
@@ -445,6 +462,7 @@ class EditorPanel(QWidget):
         merged = _SegmentDraft(
             [f for row in rows for f in self._draft.segments[row].files],
             self._draft.segments[rows[0]].start,
+            self._draft.segments[rows[0]].offset,
         )
         for row in reversed(rows):
             del self._draft.segments[row]
@@ -457,7 +475,11 @@ class EditorPanel(QWidget):
             segment = self._draft.segments[row]
             if len(segment.files) > 1:
                 self._draft.segments[row : row + 1] = [
-                    _SegmentDraft([f], segment.start if i == 0 else "")
+                    _SegmentDraft(
+                        [f],
+                        segment.start if i == 0 else "",
+                        segment.offset if i == 0 else "",
+                    )
                     for i, f in enumerate(segment.files)
                 ]
         self._segments_changed()
@@ -545,6 +567,10 @@ class EditorPanel(QWidget):
                 "Double-click to give this segment its own start time; "
                 "empty lets its position follow from the setting below.",
             )
+            item.setText(5, segment.offset)
+            item.setToolTip(
+                5, "Start frame counted from zero. Leave Start empty when using Offset."
+            )
             self.tree.addTopLevelItem(item)
             item.setExpanded(True)
             if i in selected:
@@ -585,6 +611,9 @@ class EditorPanel(QWidget):
         row = self.tree.indexOfTopLevelItem(item)
         if row >= 0 and column == 1:
             self.set_segment_start(row, item.text(1))
+        elif row >= 0 and column == 5:
+            self._draft.segments[row].offset = item.text(5).strip()
+            self._segments_changed()
         else:
             self._refresh()  # undo an edit of a cell that is not editable
 
@@ -602,6 +631,12 @@ class EditorPanel(QWidget):
         self._sort_time_button.setEnabled(count > 1)
 
     # --- the draft: form fields -----------------------------------------
+
+    def _kind_changed(self) -> None:
+        recording = self.kind.currentData() == "recording"
+        self.timing.setEnabled(recording)
+        self.fill.setEnabled(recording)
+        self._changed()
 
     def _changed(self, *_: object) -> None:
         if self._loading:
@@ -726,16 +761,28 @@ class EditorPanel(QWidget):
         def name(file: Path) -> str:
             return str(file) if path is None else relative_file_name(file, path)
 
-        fill = self._number("Fill value", self.fill.text())
+        def frame(label: str, text: str) -> int | None:
+            text = text.strip()
+            if not text:
+                return None
+            if not text.isdecimal():
+                raise ValueError(f"{label} must be a nonnegative integer")
+            return int(text)
+
+        recording = self.kind.currentData() == "recording"
+        fill = self._number("Fill value", self.fill.text()) if recording else None
         return Sidecar(
             segments=tuple(
                 Segment(
                     tuple(name(f) for f in s.files),
                     self._datetime(f"Start of segment {i}", s.start),
+                    frame(f"Offset of segment {i}", s.offset),
                 )
                 for i, s in enumerate(self._draft.segments)
             ),
-            timing=self.timing.currentData(),
+            kind=self.kind.currentData(),
+            nframes=frame("Total frames", self.nframes.text()),
+            timing=self.timing.currentData() if recording else TIMING_CONTIGUOUS,
             fill=fill,
             samplerate=self._number("Sample rate", self.samplerate.text()),
             start=self._datetime("Start of recording", self.start.text()),
@@ -834,9 +881,14 @@ class EditorPanel(QWidget):
                 _SegmentDraft(
                     [(directory / f).resolve() for f in s.files],
                     s.start.isoformat() if s.start else "",
+                    str(s.offset) if s.offset is not None else "",
                 )
                 for s in sidecar.segments
             ]
+        )
+        self.kind.setCurrentIndex(self.kind.findData(sidecar.kind))
+        self.nframes.setText(
+            str(sidecar.nframes) if sidecar.nframes is not None else ""
         )
         self.timing.setCurrentIndex(self.timing.findData(sidecar.timing))
         self.fill.setText("" if sidecar.fill is None else f"{sidecar.fill:g}")

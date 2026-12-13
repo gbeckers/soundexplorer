@@ -304,3 +304,24 @@ def test_inspector_opens_the_editor_on_the_paired_sidecar(app, files):
     paired.edit_sidecar()
     assert paired._editor.windowTitle() == f"{sidecar.name} — Sidecar Editor"
     assert paired._editor.panel.samplerate.text() == "999.5"
+
+
+def test_sequence_offsets_survive_editing(app, files, tmp_path):
+    path = write_sidecar(
+        [Segment((str(files[0]),), offset=i) for i in (0, 1300)],
+        tmp_path / "stimuli.sound.yaml",
+        kind="sequence",
+        nframes=3000,
+    )
+    window = EditorWindow(path)
+    panel = window.panel
+    assert panel.kind.currentData() == "sequence"
+    assert not panel.fill.isEnabled() and not panel.timing.isEnabled()
+    assert panel.tree.topLevelItem(0).text(5) == "0"
+    panel.tree.topLevelItem(1).setText(5, "1400")
+    panel.nframes.setText("2500")
+    assert panel.check() and panel.save()
+    saved = load_sidecar(path)
+    assert saved.kind == "sequence" and saved.nframes == 2500
+    assert [s.offset for s in saved.segments] == [0, 1400]
+    window.close()

@@ -145,3 +145,12 @@ def test_feed_makes_samples_for_another_rate(make_wav):
         feed.ratio = 2.5
         assert samples(feed.read(1000)).tolist()[:4] == [1000, 1025, 1050, 1075]
         assert feed.length == 40
+
+
+def test_sequence_keeps_silent_intervals(make_wav):
+    call = AudioFile(make_wav("call.wav", np.full(100, 7)))
+    with SegmentedSound([call, call], [50, 200], kind="sequence", nframes=350) as sound:
+        feed = Feed(sound, 0, 350)
+        assert feed.total == 350
+        heard = samples(feed.read(350))
+        assert (heard == [0] * 50 + [7] * 100 + [0] * 50 + [7] * 100 + [0] * 50).all()

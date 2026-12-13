@@ -383,7 +383,7 @@ class ExplorerWindow(QMainWindow):
             return
 
         # Which sidecars in this folder describe which of its files.
-        members: dict[Path, list[Path]] = {}
+        members: dict[Path, set[Path]] = {}
         described: dict[Path, list[str]] = {}
         for path in files:
             if is_sidecar(path):
@@ -391,11 +391,11 @@ class ExplorerWindow(QMainWindow):
                     sidecar = load_sidecar(path)
                 except Exception:  # the row will say what is wrong with it
                     continue
-                members[path] = [
+                members[path] = {
                     (path.parent / name).resolve()
                     for segment in sidecar.segments
                     for name in segment.files
-                ]
+                }
                 for member in members[path]:
                     described.setdefault(member, []).append(path.name)
 

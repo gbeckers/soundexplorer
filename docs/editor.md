@@ -49,6 +49,20 @@ see it with your corrections and calibration.
 A sidecar that combines several files has a name of its own. Open it to see
 the files as one recording.
 
+## Recordings and playback sequences
+
+In **Overrides**, choose **Recording** for recorded audio or **Sequence**
+to arrange sounds for playback. A sequence plays silence before, between
+and after files wherever the timeline is empty. It ignores file timestamps
+and inherits no channel calibration or descriptive metadata. You can add
+the same file repeatedly. Set **Total frames** for a fixed duration, or
+leave it empty to end with the last segment.
+
+Double-click **Offset (frames)** to place a segment relative to frame zero.
+For example, at 48,000 Hz an offset of 24,000 starts half a second in.
+Use either **Start** or **Offset** for a segment. A sequence places segments
+with neither field directly after their predecessors. Overlaps are invalid.
+
 ## The files: segments
 
 The upper half lists the **segments** of the recording, in the order of time.
@@ -60,6 +74,7 @@ those of the first file come first.
 | Column | What it says |
 |---|---|
 | Segment / file | The file, or the number of files stacked with the files under it |
+| Offset (frames) | First frame of this segment, counting from zero |
 | Start | A start time that you gave this segment; double-click to type one |
 | Duration, Channels | Of the file |
 | Time in file | When the file says it started; `none` if it does not say |
@@ -93,7 +108,7 @@ A segment with a **Start** of its own begins there, whatever this setting
 says. Type it as `2025-05-04T04:10:00`, or with an offset from UTC as
 `2025-05-04T04:10:00+02:00`.
 
-When there is time between segments, the recording has **gaps**: time in which
+In a recording, time between segments creates **gaps**: time in which
 nothing was recorded. **Fill gaps with** says what is read there, for example
 `0` or `nan`. If you leave it empty, reading in a gap is an error, which is
 safest for analyses that should not take silence for sound.
