@@ -109,7 +109,7 @@ found again exactly, even after that noise is moved or removed; see
 [In Python](#in-python). Started as `soundlab --annotator NAME`,
 the lab starts in annotation mode and writes that name with each annotation;
 `--variant NAME` keeps them in a file of their own,
-`<stem>.<NAME>.annot.json`, apart from those of others.
+`<filename>.<NAME>.annot.json`, apart from those of others.
 
 ## How edges are found
 
@@ -157,55 +157,34 @@ whatever they are changed to later.
 
 ## In Python
 
-What the annotation mode does is available without a window.
-{func}`~soundlab.snap` finds where a sound starts and
-stops in a rough box, from the power in the box's band and channel, and
-{func}`~soundlab.split` finds each element of a run, such as a trill:
+The computational functions work without a window. Use `snap` or `split`
+for edge estimates, and `snapped` or `split_into` for annotations that
+record the calculation. The examples below assume a mono recording of
+at least 13 seconds with a sample rate above 12 kHz.
 
 ```python
-import dataclasses
-from sound import (
-    Annotation, annotations_path, find_parent, new_annotation_id,
-    open_sound, read_annotations,
-)
-from soundlab import SnapSettings, snapped, split_into
+from sound import Annotation, open_sound
+from soundlab import SnapSettings, boundary_info, find_again, manual, snapped, split_into
 
-path = annotations_path("night.wav")          # night.annot.json
 with open_sound("night.wav") as snd:
-    found = read_annotations(path)
     rough = Annotation.of(snd, 12.45, 12.70, 3000, 6000, seconds=True,
-                          channel=1, level="syllable", label="A")
-    song = find_parent(rough, found, "song")
-    syllable = snapped(snd, rough)              # None: nothing in the box
+                          channel=0, level="syllable", label="A")
+    syllable = snapped(snd, rough)
     if syllable is not None:
-        found.append(dataclasses.replace(
-            syllable, id=new_annotation_id(a.id for a in found),
-            parent=song.id if song else ""))
+        info = boundary_info(syllable)
+        print(info.background.level_db, info.open_start, info.open_stop)
+        again = find_again(snd, syllable)
+        # Example of a human correction by one frame, retaining the estimate.
+        corrected = manual(syllable, syllable.start - 1, syllable.stop)
+
     trill = split_into(snd, rough, SnapSettings(min_gap=0.004))
-    # Elements whose gaps are filled with echo: split where the level dips
-    # 6 dB below the elements on both sides.
     echoed = split_into(snd, rough, SnapSettings(dip_db=6))
 ```
 
-The file also keeps the settings with which edges are found in that
-recording, chosen for its noise and background. Each annotation whose edges
-were found in the sound keeps all that found them: the settings, all of
-them, by name (`snap`); the level of the background they were found against
-(`floor_db`, and `floor_from`: `margins` or the `id` of the noise it was
-measured in); and the rough box they were found in (`rough`). So
-{func}`~soundlab.find_again` finds them again, whatever has changed in the
-annotations since, and whatever the defaults are now:
+A refined event keeps its ID. Each part of a split gets its own ID.
+To use a marked stretch of background instead of the margins, pass a noise
+interval from the same recording as `floor_from`. Soundlab measures it in the
+target band and channel.
 
-```python
-from soundlab import find_again
-
-with open_sound("night.wav") as snd:
-    for a in read_annotations(path):
-        if a.edges in ("snap", "split"):
-            again = find_again(snd, a)
-            assert (again.start, again.stop) == (a.start, a.stop)
-```
-
-All functions are in the [reference](api.md#finding-edges); reading and
-writing annotations themselves is described in
-[Reading recordings in Python](https://github.com/gbeckers/sound/blob/main/docs/library.md) of the sound library.
+See [Boundary provenance](boundaries.md) for the extension format and
+[Finding edges](api.md#finding-edges) for the algorithm.

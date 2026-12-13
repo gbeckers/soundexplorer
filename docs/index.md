@@ -48,6 +48,7 @@ inspector
 :maxdepth: 2
 
 lab
+boundaries
 ```
 
 ```{toctree}

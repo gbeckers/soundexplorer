@@ -31,6 +31,23 @@ settings can change from one version to the next.
 
 .. autofunction:: soundlab.find_again
 
+.. autofunction:: soundlab.boundary_info
+
+.. autofunction:: soundlab.manual
+
+.. autofunction:: soundlab.snap_settings
+
+.. autofunction:: soundlab.with_snap_settings
+
+.. autoclass:: soundlab.Box
+   :members:
+
+.. autoclass:: soundlab.Background
+   :members:
+
+.. autoclass:: soundlab.BoundaryInfo
+   :members:
+
 .. autofunction:: soundlab.overlapping
 
 .. autofunction:: soundlab.floor_of

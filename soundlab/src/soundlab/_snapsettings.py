@@ -10,6 +10,7 @@ in that recording. The ``sound`` library keeps them there by name, as
 from __future__ import annotations
 
 import dataclasses
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Final
@@ -67,7 +68,11 @@ class SnapSettings:
             value = getattr(self, f.name)
             if value is None and f.name in _OPTIONAL:
                 continue
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+            ):
                 raise ValueError(f"`{f.name}` must be a number; got {value!r}")
             if f.name in _FRAMES and value != int(value):
                 raise ValueError(f"`{f.name}` must be whole frames; got {value!r}")

@@ -5,15 +5,28 @@ import dataclasses
 import numpy as np
 import pytest
 
-from sound import Annotation, annotation_table, open_sound
+from sound import (
+    Annotation,
+    AnnotationFile,
+    open_sound,
+    read_annotation_file,
+    write_sidecar,
+)
 from soundlab import (
+    Background,
+    Box,
     SnapSettings,
     band_level,
+    boundary_info,
+    find_again,
     floor_of,
+    manual,
     snap,
+    snap_settings,
     snapped,
     split,
     split_into,
+    with_snap_settings,
 )
 
 RATE = 48000
@@ -126,8 +139,9 @@ def test_a_trill_is_split_into_its_elements(wav):
     for (a, b), edges in zip(elements, found, strict=True):
         assert abs(edges.start - a) < SLACK and abs(edges.stop - b) < SLACK
     assert (whole.start, whole.stop) == (found[0].start, found[-1].stop)
-    assert all(p.label == "A" and p.edges == "split" and p.id == "" for p in parts)
-    assert parts[0].snap == SnapSettings().as_dict()
+    assert all(p.label == "A" and boundary_info(p).method == "split" for p in parts)
+    assert len({p.id for p in parts} | {box.id}) == len(parts) + 1
+    assert boundary_info(parts[0]).settings == SnapSettings()
     # With a gap that the elements do not reach, they are one.
     with open_sound(wav(signal)) as sound:
         assert len(split(sound, box, SnapSettings(min_gap=0.02))) == 1
@@ -172,7 +186,7 @@ def test_a_trill_filled_with_echo_is_split_at_its_dips(wav):
     assert np.allclose(onsets[1:], 0.012, atol=0.0001)
     assert abs(onsets[0] - 0.012) < 0.001
     assert (whole.start, whole.stop) == (found[0].start, found[-1].stop)
-    assert parts[0].snap["dip_db"] == 6
+    assert boundary_info(parts[0]).settings.dip_db == 6
 
 
 def test_a_gap_that_min_gap_joins_is_split_at_the_threshold(wav):
@@ -261,8 +275,8 @@ def test_snapped_keeps_all_but_the_edges(wav):
         "s",
         frozenset({"shifted"}),
     )
-    assert found.edges == "snap"
-    assert found.snap == SnapSettings(threshold_db=10).as_dict()
+    assert boundary_info(found).method == "snap"
+    assert boundary_info(found).settings == SnapSettings(threshold_db=10)
 
 
 def test_the_level_of_a_band():
@@ -330,22 +344,20 @@ def test_the_background_found_against_is_kept_and_finds_the_same_again(wav):
         edges = snap(sound, box)
         found = snapped(sound, box)
         # From the margins: that level, given again, finds the same.
-        assert edges.floor_db is not None and found.floor_from == "margins"
-        assert found.floor_db == edges.floor_db
+        assert boundary_info(found).background == Background("margins", edges.floor_db)
         assert snap(sound, box, floor_db=edges.floor_db) == edges
         # Given: kept as given, with where it came from.
         quiet = floor_of(sound, _quiet(box))
         given = snapped(sound, box, floor_db=quiet, floor_from="n1")
-        assert (given.floor_db, given.floor_from) == (quiet, "n1")
+        assert boundary_info(given).background == Background("fixed", quiet, "n1")
         parts = split_into(sound, box, floor_db=quiet, floor_from="n1")
-        assert [(p.floor_db, p.floor_from) for p in parts] == [(quiet, "n1")]
+        assert [boundary_info(p).background for p in parts] == [
+            Background("fixed", quiet, "n1")
+        ]
         assert split(sound, box)[0].floor_db == edges.floor_db
 
 
 def test_an_annotation_is_found_again_from_what_it_keeps(wav):
-    from sound import Box
-    from soundlab import find_again
-
     signal = noise(1.0)
     burst(signal, 0.40, 0.55, 4000)
     elements = [
@@ -354,12 +366,9 @@ def test_an_annotation_is_found_again_from_what_it_keeps(wav):
     with open_sound(wav(signal)) as sound:
         box = Annotation(round(0.3 * RATE), round(0.65 * RATE), *band(3000, 5000))
         found = snapped(sound, box, SnapSettings(threshold_db=10))
-        assert found.rough == Box(box.start, box.stop, box.low, box.high)
+        assert boundary_info(found).rough == Box.of(box)
         again = find_again(sound, found)
         assert (again.start, again.stop) == (found.start, found.stop)
-        # As a table of annotations has the settings, they are read back too.
-        said = annotation_table([found], sound)[0]["snap"]
-        assert SnapSettings.from_text(said).as_dict() == found.snap
         # Each part of a split is that part again, not the whole run.
         run = Annotation(round(0.68 * RATE), round(0.79 * RATE), *band(4000, 6000))
         parts = split_into(sound, run)
@@ -367,13 +376,145 @@ def test_an_annotation_is_found_again_from_what_it_keeps(wav):
         for part in parts:
             again = find_again(sound, part)
             assert (again.start, again.stop) == (part.start, part.stop)
-        # Without what it needs, it cannot be.
-        for wrong in (
-            Annotation(0, 10, edges="hand"),
-            Annotation(0, 10, edges="snap", snap=SnapSettings().as_dict()),
-            # What it keeps as settings are not those of a snap.
-            dataclasses.replace(found, snap={"loud": 3}),
-            dataclasses.replace(found, snap={"window": 100.5}),
+        for wrong in (Annotation(0, 10), manual(box, 0, 10)):
+            with pytest.raises(ValueError, match="no automated"):
+                find_again(sound, wrong)
+
+
+def test_saved_noise_and_manual_history_are_independent_of_later_edits(wav, tmp_path):
+    signal = noise(1.0)
+    burst(signal, 0.40, 0.55, 4000)
+    path = wav(np.column_stack([noise(1.0, seed=2), signal]))
+    file = tmp_path / "rec.wav.annot.json"
+    with open_sound(path) as sound:
+        box = Annotation(
+            21600,
+            33600,
+            *band(3000, 5000),
+            channel=1,
+            id="a",
+            extensions={
+                "other": {"x": 1},
+                "soundlab": {"version": 1, "review": {"accepted": True}},
+            },
+            usermetadata={"bird": "B"},
+        )
+        quiet = Annotation(0, 9600, id="n1", level="noise")
+        settings = SnapSettings(threshold_db=9.5)
+        measured = dataclasses.replace(quiet, low=box.low, high=box.high, channel=1)
+        level = floor_of(sound, measured, settings)
+        edges = snap(sound, box, settings, floor_db=level)
+        found = snapped(sound, box, settings, floor_from=quiet)
+        info = boundary_info(found)
+        assert info.background == Background(
+            "annotation", level, "n1", Box.of(measured)
+        )
+        assert info.open_start and not info.open_stop
+        assert info.samplerate == RATE
+        assert info.result == Box.of(found)
+        # Both corrections lie outside the original event. Its overlap reference
+        # and the saved noise measurement must survive even without the noise row.
+        edited = manual(manual(found, 100, 200), 300, 400)
+        document = AnnotationFile.from_sound(
+            sound, [edited], extensions={"other": {"x": 2}}
+        )
+        defaults = SnapSettings(threshold_db=30)
+        with_snap_settings(document, defaults).write(file)
+        loaded = read_annotation_file(file, sound=sound)
+        assert snap_settings(loaded) == defaults
+        assert with_snap_settings(loaded, None) == document
+        (item,) = loaded.annotations
+        assert item.id == box.id and item.usermetadata == box.usermetadata
+        assert item.extensions["other"] == box.extensions["other"]
+        assert item.extensions["soundlab"]["review"] == {"accepted": True}
+        assert boundary_info(item).previous == info
+        assert find_again(sound, item) == edges
+
+
+def test_split_results_round_trip_and_refuse_changed_rate(wav, tmp_path):
+    signal = noise(1.0)
+    for start in (0.25, 0.5):
+        burst(signal, start, start + 0.05, 4000)
+    path = wav(signal)
+    file = tmp_path / "rec.wav.annot.json"
+    box = Annotation(5000, 36000, *band(3000, 5000))
+    with open_sound(path) as sound:
+        parts = split_into(sound, box, floor_from=_quiet(box))
+        assert len(parts) == 2
+        AnnotationFile.from_sound(sound, parts).write(file)
+        loaded = read_annotation_file(file, sound=sound)
+        assert list(loaded) == parts
+        for part in loaded:
+            assert boundary_info(part).background.method == "annotation"
+            again = find_again(sound, part)
+            assert (again.start, again.stop) == (part.start, part.stop)
+    with open_sound(write_sidecar(path, samplerate=RATE - 0.25)) as corrected:
+        loaded.validate(corrected)  # layout compatible, calculation is not
+        with pytest.raises(ValueError, match="sample rate changed"):
+            find_again(corrected, parts[0])
+        assert all(
+            boundary_info(a).samplerate == RATE - 0.25
+            for a in split_into(corrected, box)
+        )
+
+
+@pytest.mark.parametrize("function", [floor_of, snap, split, snapped, split_into])
+def test_points_are_not_search_intervals(wav, function):
+    with open_sound(wav(noise(1))) as sound, pytest.raises(ValueError, match="point"):
+        function(sound, Annotation(10))
+
+
+def test_invalid_or_unknown_provenance_is_not_replayed(wav):
+    signal = noise(1.0)
+    burst(signal, 0.40, 0.55, 4000)
+    with open_sound(wav(signal)) as sound:
+        box = Annotation(12000, 36000)
+        assert boundary_info(box) is None
+        found = snapped(sound, box)
+        extension = found.extensions["soundlab"]
+        data = extension["boundaries"]
+        for change in (
+            {"method_version": 2},
+            {"method_version": True},
+            {"method": "future"},
+            {"rough": {}},
+            {"open_stop": 1},
+            {"samplerate": 0},
+            {"background": {"method": "annotation", "level_db": -42}},
+            {"settings": {"hop": 32}},
+            {"settings": {**data["settings"], "window": 100.5}},
         ):
+            wrong = dataclasses.replace(
+                found,
+                extensions={
+                    "soundlab": {"version": 1, "boundaries": {**data, **change}}
+                },
+            )
             with pytest.raises(ValueError):
                 find_again(sound, wrong)
+        future = dataclasses.replace(
+            found, extensions={"soundlab": {**extension, "version": 2}}
+        )
+        with pytest.raises(ValueError, match="unsupported"):
+            find_again(sound, future)
+        with pytest.raises(ValueError, match="unsupported"):
+            snapped(sound, future)
+        assert find_again(sound, found) == snap(sound, box)
+
+
+def test_settings_are_complete_and_versioned():
+    original = AnnotationFile(
+        extensions={"soundlab": {"version": 1, "other": {"a": 1}}}
+    )
+    assert (
+        with_snap_settings(with_snap_settings(original, SnapSettings()), None)
+        == original
+    )
+    for invalid in ({"version": 2}, {"version": 1, "snap_settings": {"hop": 16}}):
+        with pytest.raises(ValueError):
+            snap_settings(AnnotationFile(extensions={"soundlab": invalid}))
+    for level in (float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            SnapSettings(threshold_db=level)
+        with pytest.raises(ValueError):
+            Background("fixed", level)

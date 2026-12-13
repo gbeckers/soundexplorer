@@ -20,8 +20,7 @@ classifiers = [
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=1.20",
-    # From GitHub until they are on PyPI.
-    "sound @ git+https://github.com/gbeckers/sound",
+    "sound>=0.2.0,<0.3",
     "soundexplorer @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundexplorer",
 ]
 

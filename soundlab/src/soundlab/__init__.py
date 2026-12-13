@@ -12,6 +12,15 @@ of the background its edges were found with, so that what was done stays
 known.
 """
 
+from ._boundaries import (
+    Background,
+    BoundaryInfo,
+    Box,
+    boundary_info,
+    manual,
+    snap_settings,
+    with_snap_settings,
+)
 from ._edges import (
     Edges,
     band_level,
@@ -27,15 +36,22 @@ from ._edges import (
 from ._snapsettings import SnapSettings
 
 __all__ = [
+    "Background",
+    "BoundaryInfo",
+    "Box",
     "Edges",
     "SnapSettings",
     "band_level",
+    "boundary_info",
     "find_again",
     "find_sounds",
     "floor_of",
+    "manual",
     "overlapping",
     "snap",
+    "snap_settings",
     "snapped",
     "split",
     "split_into",
+    "with_snap_settings",
 ]

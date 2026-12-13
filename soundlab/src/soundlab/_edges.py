@@ -62,8 +62,9 @@ from typing import Final
 
 import numpy as np
 
-from sound import Annotation, Box, Sound
+from sound import Annotation, Sound
 
+from ._boundaries import Background, BoundaryInfo, Box, boundary_info, with_boundaries
 from ._snapsettings import SnapSettings
 
 _TINY: Final = 1e-30  # power below which the level is taken as nothing
@@ -318,6 +319,10 @@ def _box_level(
     The box is read with half a window more on each side where the recording
     has it, so that the first and last column are centred on its edges.
     """
+    if box.stop is None:
+        raise ValueError("a point cannot be used as a search interval")
+    if box.stop > sound.nframes:
+        raise ValueError("search interval extends beyond the sound")
     if box.channel is None and sound.nchannels != 1:
         raise ValueError(
             f"say which channel: the recording has {sound.nchannels} and the "
@@ -350,6 +355,8 @@ def _edges(
     settings: SnapSettings,
     floor_db: float | None,
 ) -> list[Edges]:
+    if box.stop is None:
+        raise ValueError("a point cannot be used as a search interval")
     level, centre = _box_level(sound, box, settings)
     if len(level) < 3:
         return []
@@ -448,38 +455,86 @@ def split(
     return _edges(sound, box, settings or SnapSettings(), floor_db)
 
 
+def _background(
+    sound: Sound,
+    box: Annotation,
+    settings: SnapSettings,
+    floor_db: float | None,
+    floor_from: str | Annotation,
+) -> Background | None:
+    """None lets the edge calculation estimate the floor from the margins."""
+    if isinstance(floor_from, Annotation):
+        if floor_db is not None:
+            raise ValueError("supply a noise annotation or floor_db, not both")
+        if floor_from.channel not in (None, box.channel) and not (
+            sound.nchannels == 1 and floor_from.channel == 0
+        ):
+            raise ValueError("noise and search box must use the same channel")
+        noise = dataclasses.replace(
+            floor_from, low=box.low, high=box.high, channel=box.channel
+        )
+        return Background(
+            "annotation", floor_of(sound, noise, settings), noise.id, Box.of(noise)
+        )
+    if floor_db is None:
+        if floor_from not in ("", "margins"):
+            raise ValueError("a background reference needs floor_db")
+        return None
+    return Background("fixed", floor_db, floor_from or None)
+
+
+def _annotated(
+    sound: Sound,
+    box: Annotation,
+    edges: Edges,
+    settings: SnapSettings,
+    background: Background | None,
+    method: str,
+) -> Annotation:
+    rough = Box.of(box)
+    if background is None:
+        assert edges.floor_db is not None
+        background = Background("margins", edges.floor_db)
+    info = BoundaryInfo(
+        method=method,
+        method_version=1,
+        samplerate=sound.samplerate,
+        result=dataclasses.replace(rough, start=edges.start, stop=edges.stop),
+        rough=rough,
+        settings=settings,
+        background=background,
+        open_start=edges.open_start,
+        open_stop=edges.open_stop,
+    )
+    if method == "split":
+        box = dataclasses.replace(box, id="")
+    return with_boundaries(box, info)
+
+
 def snapped(
     sound: Sound,
     box: Annotation,
     settings: SnapSettings | None = None,
     *,
     floor_db: float | None = None,
-    floor_from: str = "",
+    floor_from: str | Annotation = "",
 ) -> Annotation | None:
-    """The annotation ``box`` with the edges that :func:`snap` finds.
+    """Refine an interval, keeping its ID and saving how its edges were found.
 
-    Its ``edges`` is ``"snap"``, its ``snap`` the settings used (by name, as
-    :meth:`SnapSettings.as_dict` gives them), its
-    ``floor_db`` the level of the background, its ``floor_from`` where that
-    was taken from (``"margins"`` when no ``floor_db`` is given, else
-    ``floor_from``, such as the ``id`` of the noise it was measured in), and
-    its ``rough`` the box looked in: what :func:`find_again` needs. All else
-    is as in ``box``. ``None`` if nothing is found.
+    By default use the box margins. Pass a noise annotation as ``floor_from``
+    to measure and save its region in the target band and channel. Alternatively,
+    give a fixed ``floor_db`` with an optional reference string in ``floor_from``.
+    Return None if no event was found.
     """
     settings = settings or SnapSettings()
-    edges = snap(sound, box, settings, floor_db=floor_db)
+    boundary_info(box)  # refuse to overwrite provenance we cannot interpret
+    background = _background(sound, box, settings, floor_db, floor_from)
+    edges = snap(
+        sound, box, settings, floor_db=background.level_db if background else None
+    )
     if edges is None:
         return None
-    return dataclasses.replace(
-        box,
-        start=edges.start,
-        stop=edges.stop,
-        edges="snap",
-        snap=settings.as_dict(),
-        floor_db=edges.floor_db,
-        floor_from="margins" if floor_db is None else floor_from,
-        rough=Box(box.start, box.stop, box.low, box.high),
-    )
+    return _annotated(sound, box, edges, settings, background, "snap")
 
 
 def split_into(
@@ -488,29 +543,21 @@ def split_into(
     settings: SnapSettings | None = None,
     *,
     floor_db: float | None = None,
-    floor_from: str = "",
+    floor_from: str | Annotation = "",
 ) -> list[Annotation]:
-    """Annotations of each of the sounds that :func:`split` finds in ``box``.
+    """Return each event found by :func:`split` with its own new annotation ID.
 
-    Each is like ``box`` (band, channel, label, flags, level, parent,
-    annotator) with its own start and stop, no ``id``, ``edges`` ``"split"``,
-    ``snap`` the settings used, and ``floor_db``, ``floor_from`` and
-    ``rough`` as :func:`snapped` gives them.
+    The parts share the box's metadata, search region and background.
+    Background arguments work as in :func:`snapped`.
     """
     settings = settings or SnapSettings()
+    boundary_info(box)  # refuse to overwrite provenance we cannot interpret
+    background = _background(sound, box, settings, floor_db, floor_from)
+    found = split(
+        sound, box, settings, floor_db=background.level_db if background else None
+    )
     return [
-        dataclasses.replace(
-            box,
-            start=e.start,
-            stop=e.stop,
-            id="",
-            edges="split",
-            snap=settings.as_dict(),
-            floor_db=e.floor_db,
-            floor_from="margins" if floor_db is None else floor_from,
-            rough=Box(box.start, box.stop, box.low, box.high),
-        )
-        for e in split(sound, box, settings, floor_db=floor_db)
+        _annotated(sound, box, edges, settings, background, "split") for edges in found
     ]
 
 
@@ -533,35 +580,25 @@ def overlapping(found: list[Edges], start: int, stop: int) -> Edges | None:
 
 
 def find_again(sound: Sound, annotation: Annotation) -> Edges | None:
-    """The edges of ``annotation`` found again, as they were found.
+    """Repeat the most recent automated estimate, even after manual correction.
 
-    From what it keeps: the rough box it was found in, the settings and the
-    level of the background, so that nothing else in the recording, such as
-    noise marked since, changes them. Of the sounds found in the rough box,
-    those that overlap the annotation are taken; for an annotation snapped
-    in a box as drawn, that is what :func:`snap` finds, and for one of the
-    parts of a split, that part.
-
-    Returns ``None`` if nothing is found there. For an annotation that keeps
-    them, the edges are where it is, unless the recording has changed.
-
-    Raises
-    ------
-    ValueError
-        Its edges were not found in the sound, it does not keep the rough
-        box or the settings (it was made before they were kept), or what it
-        keeps as settings are not settings of a snap.
+    Use the original search region, complete settings and numerical background.
+    As before, keep the events overlapping the original automated result.
+    Return None if none overlap. A changed effective rate or an unsupported
+    method raises ValueError. Use a fresh snap or split to recalculate.
     """
-    if annotation.edges not in ("snap", "split"):
+    info = boundary_info(annotation)
+    if info is not None and info.method == "manual":
+        info = info.previous
+    if info is None:
+        raise ValueError("no automated boundary calculation to repeat")
+    if sound.samplerate != info.samplerate:
         raise ValueError(
-            f"its edges were not found in the sound (edges {annotation.edges!r})"
+            f"effective sample rate changed from {info.samplerate} to {sound.samplerate} Hz; "
+            "recalculate explicitly with snap or split"
         )
-    if annotation.rough is None or annotation.snap is None:
-        raise ValueError(
-            "it does not keep the rough box and settings it was found with"
-        )
-    rough = annotation.rough
-    box = Annotation(rough.start, rough.stop, rough.low, rough.high, annotation.channel)
-    settings = SnapSettings.from_dict(annotation.snap)
-    found = split(sound, box, settings, floor_db=annotation.floor_db)
-    return overlapping(found, annotation.start, annotation.stop)
+    rough = info.rough
+    assert rough and info.background and info.settings
+    box = Annotation(rough.start, rough.stop, rough.low, rough.high, rough.channel)
+    found = split(sound, box, info.settings, floor_db=info.background.level_db)
+    return overlapping(found, info.result.start, info.result.stop)
