@@ -7,6 +7,7 @@ playback never consume these summaries.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
@@ -59,6 +60,24 @@ class OverviewRequest:
     def coverage(self) -> tuple[Extent, ...]:
         """Defined frame ranges of the entire Sound, independent of sampling."""
         return self.sound.coverage
+
+    def gap_columns(self) -> np.ndarray:
+        """True only where the entire half-open column lacks defined samples."""
+        edges = self.edges
+        # An extent intersects [a, b) if it starts before b and ends after a.
+        begun = np.searchsorted(
+            [e.start for e in self.coverage], edges[1:], side="left"
+        )
+        ended = np.searchsorted(
+            [e.stop for e in self.coverage], edges[:-1], side="right"
+        )
+        return begun == ended
+
+    def covered_at(self, frame: float) -> bool:
+        """Whether the recording has defined audio at this frame position."""
+        ranges = self.coverage
+        i = bisect_right(ranges, frame, key=lambda e: e.start)
+        return i > 0 and frame < ranges[i - 1].stop
 
     @property
     def edges(self) -> np.ndarray:

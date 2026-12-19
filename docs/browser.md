@@ -80,17 +80,36 @@ From top to bottom:
 
 ### How the picture is made
 
-When you look at a long stretch, the browser does not read all of it. It reads
-a sample of short windows for each pixel, shows a coarse picture at once and
-then refines it while you leave the view alone. The status line says so:
+The browser draws a coarse picture first and refines it while you leave
+the view in place. The status line distinguishes the scan method from its
+progress.
 
-- `sampled: 32 windows per pixel, 19 % of the sound` means the picture is an
-  estimate. Short sounds can be missed; zoom in to be sure.
-- `all of it read` means the picture is exact.
-- `refining 40 %` means it is still improving.
+- **Sampled scan · up to 32 windows per pixel** means the browser inspects
+  a sample of the audio. Short sounds can fall between windows. Zoom in
+  before deciding that a sound is absent.
+- **Full scan** uses closely spaced windows across the visible interval.
+- **Processing 40%** refers to the work planned for this view. **Finished**
+  means the final picture is on screen. A finished sampled scan can still
+  miss sounds.
 
-A stretch in which nothing was recorded (a gap between files) is drawn in a
-flat colour that no level has.
+The spectrogram reserves three colours outside its level scale. With
+**Pointer guides** enabled, the label explains why a level is unavailable.
+
+| Guide | What the column shows |
+| --- | --- |
+| **gap** | No recorded audio anywhere in the column. The gap colour depends on the colormap. |
+| **not inspected** | Blue-grey. The scan has yet to visit this column. |
+| **no window** | Teal. The column contains some audio, but no window has contributed data yet. Zoom in if this persists. |
+
+The oscillogram breaks where no waveform data are available. Intentional
+silence in a playback sequence has defined samples and is drawn as audio.
+With automatic levels, zero power uses the lowest colour even in an entirely
+silent view.
+
+A gap shorter than a pixel can share a column with recorded audio. The
+column shows the available data, but the guide says **gap** inside the
+missing interval. While the previous view is still on screen after a zoom
+or pan, **updating** replaces the level.
 
 ## Moving and zooming
 
@@ -493,9 +512,9 @@ are kept between sessions. Each has a tooltip.
   of one frequency band of the spectrogram, over the time that the pixel
   stands for. So it depends on the **Window** setting, and on **Show**:
   the mean or the highest of what was read for that pixel. A pure
-  tone reads as its own level. When the status line says that the picture is
-  a sample of the sound, zoom in until all of it is read before you rely on
-  the number.
+  tone centred on a frequency bin reads as its own level. The display
+  uses a floor of −200 dB relative to full scale for zero power. Zoom in
+  until a full scan has finished for a closer look.
 
   For a [calibrated channel](#calibrated-channels) the level is that of what
   was measured, and the label says what it is relative to:
