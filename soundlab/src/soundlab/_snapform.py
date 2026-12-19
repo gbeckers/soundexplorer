@@ -141,9 +141,8 @@ class SnapForm(QGroupBox):
         self.margin.setRange(1, 49)
         self.margin.setSuffix(" %")
         self.margin.setToolTip(
-            "The part of a box at each end whose level is taken for the "
-            "background,\nunless noise has been marked: then the nearest "
-            "noise marked is."
+            "Fraction at each end used for background when no noise is marked. "
+            "For a song without a rough box, sample this far outside each end."
         )
 
         self.whose = QLabel()
@@ -158,9 +157,8 @@ class SnapForm(QGroupBox):
         self.background = QLabel()
         self.background.setWordWrap(True)
         self.background.setToolTip(
-            "What the level of the background is taken from, that a sound "
-            "must rise above:\nthe nearest stretch marked as noise, in the "
-            "box's band and channel, or else the margins of the box."
+            "Song references use complete windows in the chosen time interval. "
+            "Free boxes use nearby marked noise or their margins."
         )
         self.use_defaults = QPushButton("Use defaults")
         self.use_defaults.setToolTip(
@@ -184,7 +182,7 @@ class SnapForm(QGroupBox):
         main.addRow("Split at dips", self.dip_db)
         main.addRow("Cut echo", self.decay_db)
         self.advanced = QWidget()
-        more = QFormLayout(self.advanced)
+        self.advanced_layout = more = QFormLayout(self.advanced)
         more.setContentsMargins(0, 0, 0, 0)
         more.addRow("Window", self.window_size)
         more.addRow("Step", self.hop)
@@ -201,6 +199,12 @@ class SnapForm(QGroupBox):
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.whose)
+        self.policy = QComboBox()
+        self.policy.addItems(["Explicit reference", "Automatic margins"])
+        self.policy.setToolTip(
+            "Background for new songs. Shift-drag a quiet interval after drawing the song, or use its margins."
+        )
+        layout.addWidget(self.policy)
         layout.addWidget(self.only_box)
         layout.addLayout(main)
         layout.addWidget(self.more)

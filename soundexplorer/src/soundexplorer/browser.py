@@ -474,6 +474,8 @@ class SpectrogramView(QWidget):
     #: Emitted when a drag with the mouse has made a selection (``True``) or
     #: moved a side of one (``False``), when the button is let go.
     selection_made = Signal(bool)
+    #: Frame range drawn in a fixed band without changing the selection.
+    reference_made = Signal(float, float)
     #: Emitted with the place of a click that did not move the view.
     clicked = Signal(float, float)
 
@@ -504,11 +506,20 @@ class SpectrogramView(QWidget):
         self.highlighted: int | None = None
         #: A box drawn dashed, such as the one a selection was found in.
         self.rough: Selection | None = None
+        #: Optional fixed band in Hz for new selections made by dragging.
+        self.selection_band: tuple[float, float] | None = None
+        self.selection_modifiers = Qt.KeyboardModifier.NoModifier
+        self.reference: Selection | None = None
+        self.reference_channel: int | None = None
+        self._reference_band: tuple[float, float] | None = None
+        self._reference_start: float | None = None
         #: Parts a box would be split into, drawn in a colour of their own,
         #: and the channel they are of (``None``: of all); see
         #: :meth:`set_preview`.
         self.preview: tuple[Selection, ...] = ()
         self.preview_channel: int | None = None
+        #: Optional parent ID for comparing a group of intervals to a preview.
+        self.annotation_focus: str | None = None
         #: The channel whose lane alone the selection is drawn in; ``None``:
         #: all lanes, as the selection is of all channels.
         self.selection_channel: int | None = None
@@ -581,6 +592,9 @@ class SpectrogramView(QWidget):
         self.selection = self._selecting = self._adjusting = self.playhead = None
         self.rough = self.highlighted = self.selection_channel = None
         self.preview, self.preview_channel = (), None
+        self.set_reference(None)
+        self.selection_band = None
+        self.selection_modifiers = Qt.KeyboardModifier.NoModifier
         self.channels, self.channel = (0,), 0
         self.start, self.stop = 0.0, float(sound.nframes if sound else 0)
         # The frequencies stay as they were, as far as this sound has them.
@@ -1119,6 +1133,9 @@ class SpectrogramView(QWidget):
                     if above is not None and said == self._wave_label(above)
                     else said,
                 )
+            # Keep saved outlines and labels on top of review proposals.
+            if self.preview and self.annotation_focus:
+                self._paint_preview(painter, plot, lane)
             if self.settings.annotations and self.annotations:
                 self._paint_annotations(painter, plot, lane, colormap)
             if self.rough is not None:
@@ -1131,7 +1148,9 @@ class SpectrogramView(QWidget):
                 # Said once, where it was last worked on.
                 if self.settings.selection_labels and channel == self.channel:
                     self._paint_selection_labels(painter, plot, lane, colormap)
-            if self.preview:  # over the selection, that it is of
+            if self.reference and self.reference_channel in (None, channel):
+                self._paint_reference(painter, plot, lane, self.reference)
+            if self.preview and not self.annotation_focus:  # over the rough selection
                 self._paint_preview(painter, plot, lane)
             if lane == 0 and self.settings.scale_bar:
                 self._paint_scale_bar(painter, plot, colormap)
@@ -1234,21 +1253,22 @@ class SpectrogramView(QWidget):
     def annotation_at(self, x: float, y: float) -> int | None:
         """The annotation that is drawn at a place in the widget, by its index.
 
-        Of several, the one that takes the least room: the others can be
-        pointed at beside it.
+        Prefer children of the focused annotation during review, then
+        the annotation that takes the least room.
         """
         if not self.settings.annotations or self.sound is None:
             return None
         lane = self._lane_at(y)
-        found, least = None, math.inf
+        found, best = None, (True, math.inf)
         for index, annotation in enumerate(self.annotations):
             if annotation.level in self.hidden_levels:
                 continue
             box = self._annotation_rect(annotation, lane)
             if box is not None and box.adjusted(-2, -2, 2, 2).contains(x, y):
                 area = box.width() * box.height()
-                if area < least:
-                    found, least = index, area
+                rank = (annotation.parent != self.annotation_focus, area)
+                if rank < best:
+                    found, best = index, rank
         return found
 
     def set_levels(
@@ -1292,6 +1312,14 @@ class SpectrogramView(QWidget):
             box = self._annotation_rect(annotation, lane)
             if box is None:
                 continue
+            focus = self.annotation_focus
+            painter.setOpacity(
+                0.32
+                if focus
+                and focus not in (annotation.id, annotation.parent)
+                and self._is_span(annotation)
+                else 1.0
+            )
             chosen = index == self.highlighted
             if annotation.is_point:
                 x = min(box.left(), plot.right() - 0.5)
@@ -1356,7 +1384,13 @@ class SpectrogramView(QWidget):
         """A bar along the top of the spectrogram, with the label, over a band."""
         focal = "focal" in annotation.flags
         fill = QColor(_HAND if focal else colormap.ink)
-        fill.setAlpha(40 if focal else 18)
+        if (
+            annotation.id == self.annotation_focus
+            or annotation.level in self.span_levels
+        ):
+            fill.setAlpha(56 if focal else 34)
+        else:
+            fill.setAlpha(40 if focal else 18)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(fill)
         painter.drawRect(box)
@@ -1431,13 +1465,47 @@ class SpectrogramView(QWidget):
         painter.drawRect(QRectF(x0 + 0.5, y0 + 0.5, x1 - x0 - 1, y1 - y0 - 1))
         painter.restore()
 
+    def set_reference(
+        self,
+        region: Selection | None,
+        channel: int | None = None,
+        *,
+        draw_band: tuple[float, float] | None = None,
+    ) -> None:
+        """Show a hatched reference. A draw band directs Shift-drags to it."""
+        self.reference = region
+        self.reference_channel = channel
+        self._reference_band = draw_band
+        self._reference_start = None
+        self.update()
+
+    def _paint_reference(
+        self, painter: QPainter, plot: QRectF, lane: int, region: Selection
+    ) -> None:
+        painter.save()
+        painter.setClipRect(plot)
+        colour = QColor(255, 185, 55)
+        painter.setPen(QPen(colour, 2))
+        colour.setAlpha(145)
+        painter.setBrush(QBrush(colour, Qt.BrushStyle.BDiagPattern))
+        x = self._x_of(region.start)
+        y = self._y_of(region.high, lane)
+        painter.drawRect(
+            QRectF(x, y, self._x_of(region.stop) - x, self._y_of(region.low, lane) - y)
+        )
+        painter.restore()
+
+    def _reference_frame(self, x: float) -> float:
+        plot = self._plot_rect()
+        return self._frame_at(min(max(x, plot.left()), plot.right()))
+
     def _paint_preview(self, painter: QPainter, plot: QRectF, lane: int) -> None:
         """The parts a box would be split into: lightly filled, with their
         edges as lines that stand out of the band, to be seen in a narrow one."""
         if self.preview_channel not in (None, self.channels[lane]):
             return
         fill = QColor(_PREVIEW)
-        fill.setAlpha(45)
+        fill.setAlpha(32 if self.annotation_focus else 45)
         painter.save()
         painter.setClipRect(plot)
         painter.setPen(QPen(_PREVIEW, 2))
@@ -1445,6 +1513,11 @@ class SpectrogramView(QWidget):
         for part in self.preview:
             x0, x1 = self._x_of(part.start), self._x_of(part.stop)
             y0, y1 = self._y_of(part.high, lane), self._y_of(part.low, lane)
+            if self.annotation_focus:
+                # The strip also shows very short or adjoining proposals.
+                painter.fillRect(
+                    QRectF(x0, plot.bottom() - 10, max(1.0, x1 - x0 - 1), 7), _PREVIEW
+                )
             painter.fillRect(QRectF(x0 + 1, y0, max(x1 - x0 - 2, 0), y1 - y0), fill)
             for x in (x0, x1):
                 painter.drawLine(QPointF(x, y0 - out), QPointF(x, y1 + out))
@@ -1916,6 +1989,12 @@ class SpectrogramView(QWidget):
         if event.button() != Qt.MouseButton.LeftButton or self.sound is None:
             return
         x, y = event.position().x(), event.position().y()
+        if (
+            self._reference_band is not None
+            and event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+        ):
+            self._reference_start = self._reference_frame(x)
+            return
         self._pressed_at = (x, y)
         lane = self._lane = self._lane_at(y)
         self.listen(self.channels[lane])
@@ -1930,6 +2009,7 @@ class SpectrogramView(QWidget):
             # With Ctrl and from an oscillogram all frequencies are selected.
             band = not time_only and y >= plot.top()
             frequency = self._frequency_at(y, lane) if band else None
+            self.selection_modifiers = modifiers
             self._selecting = (x, y, self._frame_at(x), frequency)
             self._selecting_moved = False
             return
@@ -1943,6 +2023,13 @@ class SpectrogramView(QWidget):
             self._drag = (x, self.start, self.stop)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._reference_start is not None:
+            start, stop = sorted(
+                (self._reference_start, self._reference_frame(event.position().x()))
+            )
+            self._reference_start = None
+            self.reference_made.emit(start, stop)
+            return
         if self._selecting is not None and not self._selecting_moved:
             self.clear_selection()  # a Shift-click or Ctrl-click
         made = self._selecting is not None and self._selecting_moved
@@ -2017,7 +2104,9 @@ class SpectrogramView(QWidget):
         self._selecting_moved = True
         plot = self._plot_rect(self._lane)
         x = min(max(x, plot.left()), plot.right())
-        if frequency is None:
+        if self.selection_band is not None:
+            self.select(frame, self._frame_at(x), *self.selection_band)
+        elif frequency is None:
             self.select(frame, self._frame_at(x))
         else:
             high = self._frequency_at(y, self._lane)
@@ -2027,6 +2116,13 @@ class SpectrogramView(QWidget):
         if self.sound is None or self.stop <= self.start:
             return
         position = event.position()
+        if self._reference_start is not None and self._reference_band is not None:
+            start, stop = sorted(
+                (self._reference_start, self._reference_frame(position.x()))
+            )
+            self.reference = Selection(start, stop, *self._reference_band)
+            self.update()
+            return
         if self._selecting is not None:
             self._drag_selection(position.x(), position.y())
         elif self._adjusting is not None:
@@ -2430,6 +2526,9 @@ class BrowserPanel(QStackedWidget):
 
     changed = Signal()
     saved = Signal(Path)
+    #: Tools may add actions to the context menu of an annotation.
+    #: Its "frame" property holds the nearest frame at the click.
+    annotation_menu = Signal(object, int)
     #: Emitted when the annotations are other ones: read, written or undone.
     annotations_changed = Signal()
     #: Emitted on opening a document or changing any document extension.
@@ -2515,6 +2614,8 @@ class BrowserPanel(QStackedWidget):
         #: written to ``<filename>.<variant>.annot.json``. See
         #: :func:`sound.annotations_path`; set it before a recording is opened.
         self.variant: str | None = None
+        #: Optional tool policy for the browser's individual edit and remove actions.
+        self.annotation_editable: Callable[[Annotation], bool] | None = None
         # What the annotations were before each change, and after each undo.
         self._undone: list[list[Annotation]] = []
         self._redone: list[list[Annotation]] = []
@@ -2870,6 +2971,10 @@ class BrowserPanel(QStackedWidget):
         """Remove an annotation unless it still has children."""
         if not 0 <= index < len(self.annotations):
             return False
+        if self.annotation_editable and not self.annotation_editable(
+            self.annotations[index]
+        ):
+            return False
         if any(a.parent == self.annotations[index].id for a in self.annotations):
             return False
         kept = self.annotations[:index] + self.annotations[index + 1 :]
@@ -2894,6 +2999,10 @@ class BrowserPanel(QStackedWidget):
         not the browser's.
         """
         if not 0 <= index < len(self.annotations):
+            return False
+        if self.annotation_editable and not self.annotation_editable(
+            self.annotations[index]
+        ):
             return False
         kept = list(self.annotations)
         kept[index] = dataclasses.replace(kept[index], label=label.strip(), note=note)
@@ -3006,11 +3115,20 @@ class BrowserPanel(QStackedWidget):
             name = f"“{annotation.label}”" if annotation.label else "annotation"
             if not annotation.is_point:
                 menu.addAction(f"Select {name}", lambda: self.select_annotation(index))
-            menu.addAction("Edit label and note…", lambda: self.choose_edit(index))
+            menu.setProperty("frame", round(self.view._frame_at(position.x())))
+            self.annotation_menu.emit(menu, index)
+            editable = self.annotation_editable is None or self.annotation_editable(
+                annotation
+            )
+            menu.addAction(
+                "Edit label and note…", lambda: self.choose_edit(index)
+            ).setEnabled(editable)
             if any(a.parent == annotation.id for a in self.annotations):
                 menu.addAction("Remove the parts first").setEnabled(False)
             else:
-                menu.addAction(f"Remove {name}", lambda: self.remove_annotation(index))
+                menu.addAction(
+                    f"Remove {name}", lambda: self.remove_annotation(index)
+                ).setEnabled(editable)
             menu.addSeparator()
             menu.addAction(self.view.describe_annotation(index)).setEnabled(False)
             menu.addSeparator()

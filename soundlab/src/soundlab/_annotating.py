@@ -3,7 +3,8 @@
 It works in a :class:`~soundexplorer.browser.BrowserPanel` of the explorer,
 through what that panel offers to tools; :class:`~soundlab.tools.LabTools`
 puts it there. In annotation mode a box drawn in the spectrogram (Shift and drag) is a
-*rough* box around a sound. Its edges are found in the sound at once (see
+*rough* box around a sound. For songs a second Shift-drag supplies the
+background interval in the same band. Its edges are then found (see
 :func:`soundlab.snap`): the box drawn stays dotted, and the selection shows the
 edges found. They can be dragged where they should be; Enter keeps the
 annotation, with the label, level, flags and channel that are current.
@@ -25,7 +26,11 @@ Esc                    Let go of the box or the annotation chosen.
 a letter or digit      The label: of the box, of the annotation chosen, and
                        of those that follow.
 Shift + a letter       Put a flag on, or take it off; see :data:`FLAG_KEYS`.
-Ctrl + 1, 2, 3         Mark songs, syllables, or noise; see :data:`LEVELS`.
+Ctrl + 1, 2, 3         Mark songs, syllables, or a reference interval.
+Ctrl + Shift + 3       Copy the preceding song's reference interval.
+Ctrl + Shift + drag    Insert a syllable by hand during song review.
+Ctrl + K               Split a saved syllable at the pointer in song review.
+Ctrl + [ or ]          Merge with the preceding or following syllable.
 Ctrl + R               Split the box into each of the sounds in it, as the
                        elements of a trill.
 Ctrl + Shift + R       Show where Ctrl+R would split, or stop showing it.
@@ -39,7 +44,10 @@ can be dragged, and a label or flag is given to it. Ctrl+Z takes back any
 change (see :meth:`BrowserPanel.undo
 <soundexplorer.browser.BrowserPanel.undo>`).
 
-Where Ctrl+R would split the box being made, or the annotation chosen, is
+Annotation starts with songs. Ctrl+2 on a saved song opens syllable review.
+In manual review, Shift-drag places syllables without detector suggestions.
+Ctrl+3 replaces the song reference or marks standalone noise. In free syllable mode,
+where Ctrl+R would split the box being made, or the annotation chosen, is
 shown in the picture as it is changed, in a colour of its own, when it would
 make more than one: so that the settings can be tried before it is split.
 
@@ -47,9 +55,8 @@ Edges are found with the settings of the recording
 (:attr:`LabTools.settings <soundlab.tools.LabTools.settings>`), or with
 settings of the box being made
 alone (:meth:`Annotator.set_box_settings`), as the Annotation section of the
-settings panel sets them. The background they are measured against is the
-level of the nearest noise marked, or else of the margins of the box; what
-it was is said with the edges found.
+settings panel sets them. A song can keep a reference interval for both
+snapping and review. Free boxes can use standalone noise or their margins.
 
 The levels and flags are for bird song, as the synevo project annotates it;
 they are meant to come from a preset file later.
@@ -68,11 +75,10 @@ from PySide6.QtGui import QAction, QKeyEvent, QKeySequence
 from sound import Annotation, Sound
 from soundexplorer.browser import BrowserPanel, Selection, Source, colormap_colors
 
+from . import _corrections, _review
 from ._boundaries import Background, BoundaryInfo, Box, _manual_box, with_boundaries
 from ._edges import (
-    _background,
     _estimate,
-    _NoiseTooShort,
     _split_annotations,
     overlapping,
     snap,
@@ -141,6 +147,10 @@ class _Pending:
     #: Where that annotation was, ``(start, stop)`` in frames.
     original: tuple[int, int] | None = None
     background: str = ""
+    reference: Box | None = None
+    waiting: bool = False
+    manual: bool = False
+    failed: bool = False
 
 
 def _outline(annotation: Annotation) -> Literal["solid", "accent"] | None:
@@ -168,7 +178,10 @@ class Annotator(QObject):
         self.tools = tools
         self.active = False
         #: The level of what is marked; one of :data:`LEVELS`.
-        self.level = "syllable"
+        self.level = "song"
+        self.edit_reference = ""
+        self.draft: Box | None = None
+        self.noise_return: tuple[str, str] | None = None
         #: The label last given at each level, for the next box.
         self.labels: dict[str, str] = {}
         #: Who annotates; written with each annotation.
@@ -199,7 +212,10 @@ class Annotator(QObject):
             act.setShortcut(QKeySequence(f"Ctrl+{number}"))
             act.triggered.connect(lambda _=False, level=level: self.set_level(level))
             self.level_actions.append(act)
-        for act in (self.mode_action, *self.level_actions):
+        self.reuse_action = QAction("Reuse previous song reference", self)
+        self.reuse_action.setShortcut(QKeySequence("Ctrl+Shift+3"))
+        self.reuse_action.triggered.connect(self.reuse_reference)
+        for act in (self.mode_action, self.reuse_action, *self.level_actions):
             act.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             panel.addAction(act)
         #: Whether where Ctrl+R would split is shown: see :meth:`refresh_preview`.
@@ -250,12 +266,14 @@ class Annotator(QObject):
             flag_marks={flag: letter for letter, flag in FLAG_KEYS.items()},
         )
         view.selection_made.connect(self._selection_made)
+        view.reference_made.connect(self._reference_made)
         view.clicked.connect(self._clicked)
         view.installEventFilter(self)
         panel.annotations_changed.connect(self._annotations_changed)
         tools.snap_changed.connect(self._snap_changed)
         panel.changed.connect(self._panel_changed)
         self.changed.connect(self._sync_channel)
+        self.changed.connect(self.sync_reference)
         self.changed.connect(self.refresh_strip)
         for signal in (
             self.changed,
@@ -288,7 +306,7 @@ class Annotator(QObject):
         with, and not with the recording.
         """
         pending = self.pending
-        if pending is None:
+        if pending is None or pending.manual:
             return False
         pending.settings = settings
         if pending.looked and self.panel.sound is not None:
@@ -308,9 +326,13 @@ class Annotator(QObject):
 
     def set_active(self, active: bool) -> None:
         """Start or end annotation mode."""
+        if not active and self.tools.review.song_id:
+            self.tools.review.close()
         if active == self.active:
             return
         self.active = active
+        self.noise_return = None
+        self.level = "song"
         if not active:
             self.cancel()
         self.message = "" if active else "Annotation mode ended"
@@ -324,7 +346,44 @@ class Annotator(QObject):
         """Mark annotations of ``level`` from now on."""
         if level not in LEVELS:
             raise ValueError(f"a level is one of {LEVELS}; got {level!r}")
-        search_changed = (self.level in UNSNAPPED) != (level in UNSNAPPED)
+        review = self.tools.review
+        if level == "noise" and self._start_reference():
+            self._sync_actions()
+            return
+        if self.edit_reference:
+            self._sync_actions()
+            self._say("Enter saves the reference. Esc cancels it.")
+            return
+        if review.song_id and level == "song":
+            review.close()
+            self.set_active(True)
+            return
+        if (
+            self.pending
+            and level != self.level
+            and (self.pending.replaces or level == "noise" or self.level == "song")
+        ):
+            self._sync_actions()
+            self._say("Press Enter to keep the box or Esc to cancel before switching")
+            return
+        if level == "syllable" and not review.song_id and self.chosen is not None:
+            selected = self.panel.annotations[self.chosen]
+            if selected.level == "song" and selected.stop is not None:
+                review.open(selected.id)
+                return
+        if level == "noise" and self.level != "noise":
+            self.noise_return = (
+                self.level,
+                self._chosen_id if self.chosen is not None else "",
+            )
+            self.cancel()
+            if review.song_id:
+                review.suspend_preview()
+        elif level != "noise":
+            self.noise_return = None
+        search_changed = self.level != level
+        if search_changed and self.pending is not None:
+            self.pending.settings = None
         self.level = level
         if self.pending is not None:
             self.pending.label = self.labels.get(level, "")
@@ -332,6 +391,8 @@ class Annotator(QObject):
                 rough = self.pending.rough
                 self.panel.view.select(rough.start, rough.stop, rough.low, rough.high)
                 self._look()
+        if level != "syllable" and not review.song_id:
+            self.refresh_preview()
         self.message = f"Marking {level}s"
         self._sync_actions()
         self.changed.emit()
@@ -369,7 +430,7 @@ class Annotator(QObject):
 
     def refresh_strip(self) -> None:
         """Show in the strip the labels of the level marked, as they are now."""
-        if not self.active:
+        if not self.active or self.tools.review.song_id:
             return
         view, sound = self.panel.view, self.panel.sound
         settings = view.settings
@@ -460,13 +521,18 @@ class Annotator(QObject):
             act.setEnabled(self.active)
             with _blocked(act):
                 act.setChecked(level == self.level)
-        self.preview_action.setEnabled(self.active)
+        self.reuse_action.setEnabled(self.active and self.level == "song")
+        self.preview_action.setEnabled(
+            self.active and self.level == "syllable" and not self.tools.review.song_id
+        )
 
     def describe(self) -> str:
         """What the status line says of the annotation mode, or ``""``."""
         if not self.active:
             return self.message
         parts = [f"Annotating {self.level}s"]
+        if self.pending and self.pending.waiting and not self.message:
+            parts.append("Shift-drag a quiet reference interval")
         if self.pending is not None:
             label, flags = self.pending.label, self.pending.flags
             what = (
@@ -497,9 +563,15 @@ class Annotator(QObject):
     def _panel_changed(self) -> None:
         """Let go of what was being done when the panel shows another sound."""
         if self.panel.sound is not self._sound_of:
+            self.edit_reference = ""
+            self.draft = None
             self._close()
             self.pending = self.chosen = None
+            if self.noise_return is not None:
+                self.noise_return = None
+                self.set_level("song")
             self._thumbnails = {}
+            self.panel.view.set_reference(None)
             self.refresh_strip()
 
     def _close(self) -> None:
@@ -523,19 +595,183 @@ class Annotator(QObject):
         return self._sound
 
     def _channel(self) -> int | None:
+        if self.tools.review.song_id:
+            return self.tools.review.channel_index
         sound = self.panel.sound
         if sound is None or sound.nchannels == 1:
             return None
         return self.panel.view.channel
 
+    # --- background references ------------------------------------------
+
+    def _selected_song(self) -> Annotation | None:
+        if self.tools.review.song_id:
+            return self.tools.review.song
+        if self.edit_reference:
+            return next(
+                (a for a in self.panel.annotations if a.id == self.edit_reference), None
+            )
+        if self.chosen is not None:
+            a = self.panel.annotations[self.chosen]
+            if a.level == "song" and a.stop is not None:
+                return a
+        return None
+
+    def sync_reference(self) -> None:
+        """Keep the overlay tied to the current source, song and analysis lane."""
+        view, sound = self.panel.view, self.panel.sound
+        if not self.active or sound is None or self.panel.annotations_error:
+            view.set_reference(None)
+            return
+        song = self._selected_song()
+        if self.pending and self.level == "song":
+            p = self.pending
+            band = (p.rough.low, p.rough.high)
+            channel, region, drawing = p.channel, p.reference, p.waiting
+        elif song is not None:
+            band = (
+                (song.low or 0.0) * sound.samplerate,
+                (song.high or 0.5) * sound.samplerate,
+            )
+            channel = (
+                self.tools.review.channel_index
+                if self.tools.review.song_id
+                else song.channel
+            )
+            region = self.draft or _review.reference(song)
+            drawing = bool(self.edit_reference)
+        else:
+            view.set_reference(None)
+            return
+        selection = Selection(region.start, region.stop, *band) if region else None
+        view.set_reference(selection, channel, draw_band=band if drawing else None)
+
+    def _start_reference(self) -> bool:
+        if self.pending:
+            if self.level != "song":
+                return False
+            self.pending.waiting = True
+        else:
+            song = self._selected_song()
+            if song is None:
+                return False
+            review = self.tools.review
+            if (review.song_id and not review.editable) or (
+                not review.song_id and not review.can_edit(song)
+            ):
+                self._say("Reopen the song or choose its analysis channel first")
+                return True
+            if (
+                self.panel.sound
+                and self.panel.sound.nchannels > 1
+                and song.channel is None
+                and not review.song_id
+            ):
+                self._say("Open song review and choose an analysis channel first")
+                return True
+            self.edit_reference = song.id
+            self.draft = None
+            if review.song_id:
+                review.suspend_preview()
+        self._say("Shift-drag a quiet interval in time for the song reference")
+        return True
+
+    def reuse_reference(self) -> None:
+        """Copy the preceding song's interval, remeasuring in the new band."""
+        pending = self.pending
+        if not pending or self.level != "song":
+            self._say("Draw a song first to reuse the preceding reference")
+            return
+        earlier = [
+            a
+            for a in _review.songs(self.panel.annotations)
+            if a.id != pending.replaces
+            and a.start < pending.rough.start
+            and a.channel in (None, pending.channel)
+        ]
+        region = _review.reference(earlier[-1]) if earlier else None
+        if region is None:
+            self._say(
+                "No reference on the preceding song. Shift-drag a quiet interval."
+            )
+            return
+        self._reference_made(region.start, region.stop)
+
+    def _reference_made(self, start: float, stop: float) -> None:
+        """A new song snaps immediately. A saved song waits for confirmation."""
+        self.draft = None
+        if round(start) >= round(stop):
+            self._say("Shift-drag a longer reference interval")
+            return
+        region = Box(round(start), round(stop))
+        if self.pending and self.level == "song":
+            self.pending.reference = region
+            self._look()
+            self.changed.emit()
+            return
+        if not self.edit_reference:
+            return
+        song = self._selected_song()
+        if song is None:
+            self.cancel()
+            return
+        try:
+            _review.check_overlap(Box.of(song), region)
+            sound = self._own_sound()
+            if sound is None:
+                raise ValueError("Recording unavailable")
+            review = self.tools.review
+            target = (
+                dataclasses.replace(song, channel=review.channel_index)
+                if review.song_id
+                else song
+            )
+            settings = review.settings if review.song_id else self.settings
+            _, text = _review.measure_reference(sound, target, region, settings)
+        except Exception as error:
+            self._say(str(error))
+            return
+        self.draft = region
+        self._say(f"{text} · Enter saves, Esc cancels")
+
+    def _finish_reference(self, save: bool) -> bool:
+        if save:
+            song = self._selected_song()
+            if self.draft is None or song is None:
+                self._say("Shift-drag a quiet interval first")
+                return False
+            updated = _review.with_reference(song, self.draft)
+            if not self._store(
+                [updated if a.id == song.id else a for a in self.panel.annotations]
+            ):
+                return False
+        self.edit_reference = ""
+        self.draft = None
+        self._say("Reference saved" if save else "Reference unchanged")
+        if self.tools.review.song_id:
+            self.tools.review.preview()
+        return True
+
     # --- making a box ----------------------------------------------------
 
     def _selection_made(self, new: bool) -> None:
         """A box was drawn (``new``), or a side of the selection was moved."""
-        if not self.active:
+        if not self.active or self.edit_reference:
             return
+        review = self.tools.review
+        if review.song_id:
+            if not review.editable:
+                self._say("Reopen the song or choose its analysis channel first")
+                return
+            if self.level != "noise":
+                review.begin_correction()
         selection = self.panel.view.selection
         if selection is None:
+            return
+        if self.pending and self.pending.waiting and not new:
+            self.pending.rough = selection
+            self.panel.view.set_rough(selection)
+            self.changed.emit()
             return
         if self.chosen is not None and not new:
             self._move_chosen(selection)
@@ -545,9 +781,18 @@ class Annotator(QObject):
             # A box to look in: drawn, or placed with Tab and moved since.
             self.chosen = None
             self.panel.view.set_highlighted(None)
+            modifiers = self.panel.view.selection_modifiers
+            manual = review.manual or bool(
+                review.song_id
+                and new
+                and modifiers & Qt.KeyboardModifier.ShiftModifier
+                and modifiers & Qt.KeyboardModifier.ControlModifier
+            )
             self.pending = _Pending(
                 rough=selection,
                 channel=self._channel(),
+                manual=manual,
+                settings=review.settings if review.song_id and not manual else None,
                 label=self.labels.get(self.level, ""),
                 flags=pending.flags if pending is not None and not new else frozenset(),
             )
@@ -560,7 +805,7 @@ class Annotator(QObject):
         """An annotation of what ``selection`` covers, in frames and fractions."""
         sound = self.panel.sound
         assert sound is not None
-        return Annotation.of(
+        box = Annotation.of(
             sound,
             selection.start,
             selection.stop,
@@ -568,34 +813,27 @@ class Annotator(QObject):
             selection.high,
             channel=channel,
         )
-
-    def _floor(
-        self, sound: Sound, box: Annotation, settings: SnapSettings
-    ) -> tuple[Background | None, str]:
-        """Measure the nearest compatible noise interval in the target band."""
-        assert box.stop is not None
-        margins = "the margins of the box"
-        noise = [
-            a
-            for a in self.panel.annotations
-            if a.level == "noise"
-            and a.stop is not None
-            and a.channel in (None, box.channel)
-        ]
-        if not noise:
-            return None, margins
-        middle = (box.start + box.stop) / 2
-        nearest = min(
-            noise, key=lambda a: abs((a.start + (a.stop or a.start)) / 2 - middle)
-        )
-        assert nearest.stop is not None
-        try:
-            background = _background(sound, box, settings, None, nearest)
-        except _NoiseTooShort:
-            return None, f"{margins} (the noise marked is too short)"
-        rate = sound.samplerate
-        said = f"the noise marked at {nearest.start / rate:.2f}–{nearest.stop / rate:.2f} s"
-        return background, said
+        # Avoid rounding a saved fractional band through Hz on time-only edits.
+        template = self.tools.review.song
+        if template is not None:
+            if self.pending and self.pending.replaces:
+                template = next(
+                    (
+                        a
+                        for a in self.panel.annotations
+                        if a.id == self.pending.replaces
+                    ),
+                    template,
+                )
+            elif self.chosen is not None:
+                template = self.panel.annotations[self.chosen]
+            rate = sound.samplerate
+            if (selection.low, selection.high) == (
+                (template.low or 0.0) * rate,
+                (template.high or 0.5) * rate,
+            ):
+                box = dataclasses.replace(box, low=template.low, high=template.high)
+        return box
 
     def _look(self) -> None:
         """Find the edges of the sound in the pending box, and select them."""
@@ -604,6 +842,13 @@ class Annotator(QObject):
         pending.looked = True
         pending.estimate = None
         pending.background = ""
+        pending.failed = False
+        if pending.manual or self.tools.review.manual:
+            view.set_rough(None)
+            self.message = (
+                "Manual syllable · Enter keeps the drawn interval, Esc cancels"
+            )
+            return
         if self.level in UNSNAPPED:
             view.set_rough(None)
             self.message = "Kept as drawn"
@@ -612,9 +857,25 @@ class Annotator(QObject):
         if sound is None:
             return
         rough, settings = pending.rough, self.box_settings
+        if self.level == "song" and pending.reference is None and self.tools.explicit:
+            view.select(rough.start, rough.stop, rough.low, rough.high)
+            pending.waiting = True
+            view.set_rough(rough)
+            self.message = "Shift-drag a quiet interval or Ctrl+Shift+3 to reuse the previous reference"
+            return
+        pending.waiting = False
+        background: Background | None
         try:
             box = self._box(rough, pending.channel)
-            background, pending.background = self._floor(sound, box, settings)
+            if pending.reference is not None:
+                background, pending.background = _review.measure_reference(
+                    sound, box, pending.reference, settings
+                )
+                view.select(rough.start, rough.stop, rough.low, rough.high)
+            else:
+                background, pending.background = self._box_background(
+                    sound, box, settings
+                )
             floor = background.level_db if background else None
             if pending.original is None:
                 edges = snap(sound, box, settings, floor_db=floor)
@@ -623,11 +884,29 @@ class Annotator(QObject):
                     split(sound, box, settings, floor_db=floor), *pending.original
                 )
         except Exception as e:  # anything a broken file can throw
+            if self.tools.review.song_id:
+                pending.failed = True
+                view.set_rough(rough)
+                view.select(rough.start, rough.stop, rough.low, rough.high)
+                self.message = f"Cannot estimate boundaries: {e}"
+                return
+            if pending.reference is not None:
+                pending.waiting = True
+                self.message = f"⚠ {e}. Shift-drag another reference"
+                return
             view.set_rough(None)
             self.message = f"⚠ The sound could not be read: {e}"
             return
         view.set_rough(rough)
         if edges is None:
+            if self.tools.review.song_id and pending.replaces:
+                pending.failed = True
+                assert pending.original is not None
+                view.select(*pending.original, rough.low, rough.high)
+                self.message = "No overlapping event. Adjust settings or press Esc to keep the original."
+                return
+            if self.tools.review.song_id:
+                view.select(rough.start, rough.stop, rough.low, rough.high)
             self.message = "Nothing found in the box: it is kept as drawn"
             return
         pending.estimate = _estimate(sound, box, edges, settings, background, "snap")
@@ -646,6 +925,14 @@ class Annotator(QObject):
             message += f" · background from {pending.background}"
         if pending.settings is not None:
             message += " · with settings of this box"
+        if (
+            pending.reference
+            and edges.start < pending.reference.stop
+            and edges.stop > pending.reference.start
+        ):
+            message = (
+                "Background overlaps the detected song. Adjust edges or use Ctrl+3."
+            )
         self.message = message
 
     def accept(self) -> bool:
@@ -654,7 +941,15 @@ class Annotator(QObject):
         A box placed with Tab and not looked in yet is looked in first, and
         kept by the next call. With an annotation chosen, it is let go of.
         """
+        if self.edit_reference:
+            return self._finish_reference(True)
         pending, view = self.pending, self.panel.view
+        if pending and pending.failed:
+            self._say("No valid estimate. Adjust settings or press Esc to cancel.")
+            return False
+        if pending and pending.waiting:
+            self._say("Shift-drag a valid song reference before saving")
+            return False
         if pending is None:
             if self.chosen is not None:
                 self.cancel()
@@ -681,19 +976,38 @@ class Annotator(QObject):
         newly_drawn = original is None and pending.estimate is None
         if newly_drawn or Box.of(annotation) != accepted:
             annotation = _manual_box(annotation, accepted)
+        if pending.reference:
+            try:
+                annotation = _review.with_reference(annotation, pending.reference)
+            except ValueError as error:
+                self._say(f"{error} Press Ctrl+3 to redraw.")
+                return False
         annotation, warning = self._with_parent(annotation, annotations)
         if not self._store([*annotations, annotation]):
             return False
         self.pending = None
         view.set_rough(None)
-        self._choose_id(annotation.id, select=True)
         self.labels[self.level] = annotation.label
+        if self.level == "noise" and self.noise_return is not None:
+            self._return_from_noise()
+            return True
+        self._choose_id(annotation.id, select=True)
         said = (
             f"{'Edges found again for' if original else 'Kept'} {self.level} "
             f"{annotation.label}"
         ).rstrip()
         self._say(f"{said} · {warning}" if warning else said)
         return True
+
+    def _return_from_noise(self) -> None:
+        assert self.noise_return is not None
+        level, chosen = self.noise_return
+        self.cancel()
+        self.set_level(level)
+        if chosen:
+            self._choose_id(chosen, select=True)
+        if self.tools.review.song_id:
+            self.tools.review.preview()
 
     def accept_and_next(self) -> bool:
         """Keep the box (if there is one), and place the next one after it.
@@ -702,6 +1016,8 @@ class Annotator(QObject):
         one kept, and begins where that one ends. It is not looked in until
         it is moved, or Enter is pressed.
         """
+        if self.edit_reference or self.noise_return is not None:
+            return self.accept()
         view = self.panel.view
         rough = self.pending.rough if self.pending is not None else None
         if self.pending is not None and not self.pending.looked:
@@ -732,7 +1048,13 @@ class Annotator(QObject):
         view.set_rough(None)
         view.select(guess.start, guess.stop, guess.low, guess.high)
         self.pending = _Pending(
-            rough=guess, channel=kept.channel, label=self.labels.get(self.level, "")
+            rough=guess,
+            channel=kept.channel,
+            label=self.labels.get(self.level, ""),
+            manual=self.tools.review.manual,
+            settings=self.tools.review.settings
+            if self.tools.review.song_id and not self.tools.review.manual
+            else None,
         )
         if stop > view.stop:  # keep it in view
             span = view.stop - view.start
@@ -746,6 +1068,32 @@ class Annotator(QObject):
         The pending box's rough box is looked in, or the box of the
         annotation chosen. A song split into syllables stays as their parent.
         """
+        review = self.tools.review
+        if review.manual:
+            self._say("Manual review · Use Ctrl+K inside a saved syllable to split it")
+            return False
+        if self.pending and self.pending.manual:
+            self._say("Manual syllable · Enter keeps the drawn interval, Esc cancels")
+            return False
+        if self.edit_reference or (
+            self.level == "song"
+            and (
+                self.tools.explicit
+                or (self.pending and self.pending.reference)
+                or (
+                    self.chosen is not None
+                    and _review.reference(self.panel.annotations[self.chosen])
+                )
+            )
+        ):
+            self._say("Keep the song with Enter and use Ctrl+2 to review syllables")
+            return False
+        if review.song_id and self.pending is None:
+            if self.chosen is None:
+                return review.apply()
+            if review.document is not None or review.timer.isActive():
+                self._say("Discard the song preview before splitting one syllable")
+                return False
         if self.level in UNSNAPPED:
             self._say("Noise is kept as drawn")
             return False
@@ -768,6 +1116,19 @@ class Annotator(QObject):
         if not parts:
             self._say("Nothing found in the box to split")
             return False
+        original = next((a for a in self.panel.annotations if a.id == box.id), None)
+        if original is not None and original.level == "syllable":
+            if len(parts) == 1:
+                self._say(
+                    "Only one syllable found. Use Shift+Enter to recalculate its edges."
+                )
+                return False
+            try:
+                change = _corrections.automatic(original, parts, self.annotator)
+            except ValueError as error:
+                self._say(str(error))
+                return False
+            return review.commit_correction(change)
         warning = ""
         made = []
         for part in parts:
@@ -791,9 +1152,7 @@ class Annotator(QObject):
             box = self._box(self.pending.rough, self.pending.channel)
             label, flags = self.pending.label, self.pending.flags
             annotations, original = self._without_replaced(self.pending)
-            if original is not None and original.level == PARENT_LEVEL.get(self.level):
-                annotations = list(self.panel.annotations)
-            elif original is not None:
+            if original is not None:
                 box = dataclasses.replace(
                     original, start=box.start, stop=box.stop, low=box.low, high=box.high
                 )
@@ -801,10 +1160,7 @@ class Annotator(QObject):
             box = annotations[self.chosen]
             if box.stop is None:
                 return None
-            if box.level == PARENT_LEVEL.get(self.level):
-                box = dataclasses.replace(box, id="")
-            else:
-                annotations.pop(self.chosen)
+            annotations.pop(self.chosen)
             label, flags = box.label, box.flags
         else:
             return None
@@ -818,10 +1174,23 @@ class Annotator(QObject):
         )
         return box, annotations
 
+    def _box_background(
+        self, sound: Sound, box: Annotation, settings: SnapSettings
+    ) -> tuple[Background | None, str]:
+        if self.level == "song":
+            return None, "the margins of the box"
+        song = self._selected_song()
+        if song:
+            _review._check_coverage(sound, box, settings)
+            return _review.song_background(
+                sound, song, box, settings, self.panel.annotations
+            )
+        return _review.background_for(sound, box, settings, self.panel.annotations)
+
     def _parts(self, sound: Sound, box: Annotation) -> list[Annotation]:
         """The parts Ctrl+R makes of ``box``, with the settings of now."""
         settings = self.box_settings
-        background, _ = self._floor(sound, box, settings)
+        background, _ = self._box_background(sound, box, settings)
         return _split_annotations(sound, box, settings, background)
 
     def refresh_preview(self) -> None:
@@ -832,13 +1201,15 @@ class Annotator(QObject):
         they stop coming.
         """
         self._preview_timer.stop()
+        if self.tools.review.song_id:
+            return
         panel, parts = self.panel, []
         key: object = None
         sound = panel.sound
         if (
             self.active
             and self.preview_action.isChecked()
-            and self.level not in UNSNAPPED
+            and self.level == "syllable"
             and sound is not None
             and (self.pending is not None or self.chosen is not None)
         ):
@@ -895,6 +1266,9 @@ class Annotator(QObject):
         above = PARENT_LEVEL.get(annotation.level)
         if above is None:
             return annotation, ""
+        active = self.tools.review.song
+        if active is not None:
+            return dataclasses.replace(annotation, parent=active.id), ""
         assert annotation.stop is not None
         middle = (annotation.start + annotation.stop) // 2
         candidates = [
@@ -909,6 +1283,10 @@ class Annotator(QObject):
         parent = min(candidates, key=lambda a: (a.stop or 0) - a.start, default=None)
         if parent is None:
             return dataclasses.replace(annotation, parent=""), f"Not inside a {above}"
+        if not self.tools.review.can_edit(parent):
+            return dataclasses.replace(
+                annotation, parent=""
+            ), "Song excluded, kept without a parent"
         return dataclasses.replace(annotation, parent=parent.id), ""
 
     def _without_replaced(
@@ -940,9 +1318,29 @@ class Annotator(QObject):
             self._say("Choose an annotation first: click on it")
             return False
         annotation = panel.annotations[self.chosen]
+        if self.tools.review.manual:
+            self._say("Manual review · Drag a boundary to adjust it")
+            return False
+        if not self.tools.review.can_edit(annotation):
+            self._say("Reopen the excluded song before editing")
+            return False
         if annotation.stop is None:
             self._say("A point has no interval to search")
             return False
+        review = self.tools.review
+        song = review.song
+        if song:
+            if not review.editable or self.edit_reference:
+                self._say("Choose an analysis channel and finish the reference first")
+                return False
+            if sound.nchannels > 1 and annotation.channel != review.channel_index:
+                self._say("Choose the syllable's channel before recalculating")
+                return False
+            assert song.stop is not None
+            if annotation.start < song.start or annotation.stop > song.stop:
+                self._say("Resolve the syllable outside the song before recalculating")
+                return False
+            review.begin_correction()
         if annotation.level in UNSNAPPED:
             self._say(f"A {annotation.level} is kept as drawn: nothing to look for")
             return False
@@ -951,8 +1349,11 @@ class Annotator(QObject):
         low = 0.0 if annotation.low is None else annotation.low * rate
         high = rate / 2 if annotation.high is None else annotation.high * rate
         rough = Selection(
-            max(annotation.start - room, 0.0),
-            min(annotation.stop + room, float(sound.nframes)),
+            max(annotation.start - room, song.start if song else 0.0),
+            min(
+                annotation.stop + room,
+                song.stop if song and song.stop is not None else float(sound.nframes),
+            ),
             low,
             high,
         )
@@ -960,12 +1361,17 @@ class Annotator(QObject):
         view.set_highlighted(None)
         if annotation.level in LEVELS and annotation.level != self.level:
             self.level = annotation.level
+            self.noise_return = None
             self._sync_actions()
+            if self.level != "syllable":
+                self.refresh_preview()
         self.pending = _Pending(
             rough=rough,
-            channel=annotation.channel if sound.nchannels > 1 else None,
+            channel=annotation.channel,
+            settings=review.settings if song else None,
             label=annotation.label,
             flags=annotation.flags,
+            reference=_review.reference(annotation),
             replaces=annotation.id,
             original=(annotation.start, annotation.stop),
         )
@@ -976,6 +1382,16 @@ class Annotator(QObject):
         return True
 
     def _store(self, annotations: list[Annotation]) -> bool:
+        if (
+            not self.tools.review.song_id
+            and self.chosen is not None
+            and not self.tools.review.can_edit(self.panel.annotations[self.chosen])
+        ):
+            self._say("Reopen the excluded song before editing")
+            return False
+        if self.tools.review.song_id and not self.tools.review.editable:
+            self._say("Reopen the song or choose a channel before editing")
+            return False
         if self.panel.annotations_file is None:
             self._say("This recording has no file to keep annotations beside")
             return False
@@ -997,15 +1413,29 @@ class Annotator(QObject):
         brought into view; the level marked becomes its own.
         """
         panel, view = self.panel, self.panel.view
-        if not 0 <= index < len(panel.annotations) or panel.sound is None:
+        if (
+            self.edit_reference
+            or not 0 <= index < len(panel.annotations)
+            or panel.sound is None
+        ):
             return
         annotation = panel.annotations[index]
+        review = self.tools.review
+        if review.song_id and not (
+            annotation.parent == review.song_id
+            and annotation.level == "syllable"
+            and annotation.stop is not None
+        ):
+            return
         self.pending, self.chosen, self._chosen_id = None, index, annotation.id
         view.set_rough(None)
         view.set_highlighted(index)
         if annotation.level in LEVELS and annotation.level != self.level:
             self.level = annotation.level
+            self.noise_return = None
             self._sync_actions()
+            if self.level != "syllable":
+                self.refresh_preview()
         if annotation.channel is not None:
             if annotation.channel not in view.channels:
                 panel.show_channels([*view.channels, annotation.channel])
@@ -1028,6 +1458,13 @@ class Annotator(QObject):
         candidates = [
             i for i, a in enumerate(annotations) if a.level == self.level
         ]  # in order of time, as they are kept
+        active = self.tools.review.song
+        if active is not None:
+            indices = {a.id: i for i, a in enumerate(annotations)}
+            candidates = [indices[a.id] for a in _review.children(active, annotations)]
+            if self.chosen not in candidates and candidates:
+                self.choose(candidates[0 if direction > 0 else -1])
+                return True
         if not candidates:
             self._say(f"No {self.level}s yet")
             return False
@@ -1054,6 +1491,13 @@ class Annotator(QObject):
         box = self._box(selection, annotation.channel)
         result = Box.of(box)
         if result != Box.of(annotation):
+            region = _review.reference(annotation)
+            if region and result.start < region.stop and region.start < result.stop:
+                self.panel.select_annotation(self.chosen)
+                self._say(
+                    "Background overlaps the song. Press Ctrl+3 to replace it first."
+                )
+                return
             moved = _manual_box(annotation, result)
             self._change(
                 start=moved.start,
@@ -1083,6 +1527,8 @@ class Annotator(QObject):
         if any(a.parent == annotation.id for a in self.panel.annotations):
             self._say("Cannot remove an annotation that still has children")
             return False
+        if self.tools.review.song_id and not self.tools.review.editable:
+            return False
         if not self.panel.remove_annotation(self.chosen):
             return False
         self.chosen = None
@@ -1094,6 +1540,8 @@ class Annotator(QObject):
     def cancel(self) -> None:
         """Let go of the pending box and of the annotation chosen."""
         view = self.panel.view
+        self.edit_reference = ""
+        self.draft = None
         self.pending = self.chosen = None
         view.set_rough(None)
         view.set_highlighted(None)
@@ -1132,6 +1580,8 @@ class Annotator(QObject):
     def _clicked(self, x: float, y: float) -> None:
         if not self.active:
             return
+        if self.edit_reference:
+            return
         index = self.panel.view.annotation_at(x, y)
         if index is not None:
             self.choose(index)
@@ -1140,6 +1590,9 @@ class Annotator(QObject):
 
     def _annotations_changed(self) -> None:
         """Find the annotation chosen again, by its id, in the new ones."""
+        # Undo or a document switch invalidates an uncommitted replacement.
+        self.edit_reference = ""
+        self.draft = None
         annotations = self.panel.annotations
         if self.chosen is not None:
             ids = [a.id for a in annotations]
@@ -1147,6 +1600,8 @@ class Annotator(QObject):
                 self.chosen = ids.index(self._chosen_id)
             elif self._chosen_id or self.chosen >= len(annotations):
                 self.chosen = None
+                if self.tools.review.song_id:
+                    self.panel.view.clear_selection()
         self.panel.view.set_highlighted(self.chosen)
         self.changed.emit()
 
@@ -1159,12 +1614,20 @@ class Annotator(QObject):
         control = modifiers == Qt.KeyboardModifier.ControlModifier
         if none and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             return self.accept
+        if self.edit_reference:
+            if none and key == Qt.Key.Key_Escape:
+                return lambda: self._finish_reference(False)
+            return None
         if shift and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             return self.reopen
         if none and key == Qt.Key.Key_Tab:
             return self.accept_and_next
         if none and key == Qt.Key.Key_Escape:
-            return self.cancel
+            if self.noise_return is not None:
+                return self._return_from_noise
+            return (
+                self.tools.review.escape if self.tools.review.song_id else self.cancel
+            )
         if none and key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             return self.remove
         if (
@@ -1177,6 +1640,12 @@ class Annotator(QObject):
             and not modifiers & ~Qt.KeyboardModifier.ShiftModifier
         ):
             return lambda: self.step(1)
+        if control and self.tools.review.song_id:
+            if key == Qt.Key.Key_K:
+                return self.tools.review.split_at_pointer
+            if key in (Qt.Key.Key_BracketLeft, Qt.Key.Key_BracketRight):
+                direction = -1 if key == Qt.Key.Key_BracketLeft else 1
+                return lambda: self.tools.review.merge_selected(direction)
         if control and key == Qt.Key.Key_R:
             return self.split
         if Qt.Key.Key_A <= key <= Qt.Key.Key_Z:

@@ -1,5 +1,12 @@
 # Proposal: structured annotation of song
 
+:::{note}
+This historical proposal describes earlier formats and controls.
+See [Using the sound lab](lab.md) for current behaviour and
+[Reviewing a song in Soundlab](vocalization-workflow.md) for the proposed
+review workflow.
+:::
+
 Status: draft, 2026-11-23. Steps 1–4 of §7 are implemented: §2 and §3 in
 `sound/_annotations.py` and `soundlab/_edges.py`, §4.1–4.3 in
 `soundlab/_annotating.py`, §4.4 in `soundlab/_exemplars.py`, §4.5 in the

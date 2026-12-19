@@ -108,16 +108,52 @@ class Background:
     level_db: float
     annotation_id: str | None = None
     region: Box | None = None
+    margin: float | None = None
+    outside: tuple[Box, ...] = ()
 
     def __post_init__(self) -> None:
         _number(self.level_db, "level_db")
-        if self.method not in ("annotation", "fixed", "margins"):
+        if self.method not in (
+            "annotation",
+            "fixed",
+            "margins",
+            "song_margins",
+            "reference",
+            "outside",
+        ):
             raise ValueError(f"unknown background method: {self.method!r}")
         if self.annotation_id is not None and (
             not isinstance(self.annotation_id, str) or not self.annotation_id.strip()
         ):
             raise ValueError("a background reference needs a nonempty ID")
-        if self.method == "annotation":
+        if self.method != "song_margins" and self.margin is not None:
+            raise ValueError("unexpected song margin")
+        if self.method != "outside" and self.outside:
+            raise ValueError("unexpected outside intervals")
+        if self.method == "song_margins":
+            _number(self.margin, "song margin")
+            if (
+                self.margin is None
+                or not 0 < self.margin < 0.5
+                or not isinstance(self.region, Box)
+                or self.annotation_id is not None
+            ):
+                raise ValueError(
+                    "song margins require a rough box and a margin fraction"
+                )
+        elif self.method == "outside":
+            if (
+                self.annotation_id is not None
+                or self.region is not None
+                or not isinstance(self.outside, tuple)
+                or not 1 <= len(self.outside) <= 2
+                or not all(isinstance(b, Box) for b in self.outside)
+            ):
+                raise ValueError("outside background requires one or two intervals")
+        elif self.method == "reference":
+            if self.annotation_id is not None or not isinstance(self.region, Box):
+                raise ValueError("a song reference requires a region without an ID")
+        elif self.method == "annotation":
             if self.annotation_id is None or not isinstance(self.region, Box):
                 raise ValueError("an annotation background needs an ID and region")
         elif self.region is not None or (
@@ -129,6 +165,10 @@ class Background:
         data = {"method": self.method, "level_db": self.level_db}
         if self.annotation_id is not None:
             data["annotation_id"] = self.annotation_id
+        if self.margin is not None:
+            data["margin"] = self.margin
+        if self.outside:
+            data["outside"] = [box.as_dict() for box in self.outside]
         if self.region is not None:
             data.update(self.region.as_dict())
         return data
@@ -141,7 +181,18 @@ class Background:
         method = fields.pop("method", None)
         level = fields.pop("level_db", None)
         reference = fields.pop("annotation_id", None)
-        return cls(method, level, reference, Box.from_dict(fields) if fields else None)
+        margin = fields.pop("margin", None) if method == "song_margins" else None
+        outside = fields.pop("outside", []) if method == "outside" else []
+        if not isinstance(outside, list):
+            raise ValueError("outside background must be a list")
+        return cls(
+            method,
+            level,
+            reference,
+            Box.from_dict(fields) if fields else None,
+            margin,
+            tuple(Box.from_dict(b) for b in outside),
+        )
 
 
 def _extension(item: Annotation | AnnotationFile) -> dict[str, Any]:
@@ -155,23 +206,33 @@ def _settings(data: Mapping[str, Any]) -> SnapSettings:
     return SnapSettings.from_dict(data)
 
 
-def snap_settings(document: AnnotationFile) -> SnapSettings | None:
-    """Recording defaults, independent of the settings saved on each result."""
+def _settings_key(level: str) -> str:
+    if level == "song":
+        return "song_snap_settings"
+    if level == "syllable":
+        return "snap_settings"
+    raise ValueError("settings level must be song or syllable")
+
+
+def snap_settings(
+    document: AnnotationFile, *, level: str = "syllable"
+) -> SnapSettings | None:
+    """Recording defaults for a level. Existing snap_settings apply to syllables."""
     extension = _extension(document)
-    return (
-        _settings(extension["snap_settings"]) if "snap_settings" in extension else None
-    )
+    key = _settings_key(level)
+    return _settings(extension[key]) if key in extension else None
 
 
 def with_snap_settings(
-    document: AnnotationFile, settings: SnapSettings | None
+    document: AnnotationFile, settings: SnapSettings | None, *, level: str = "syllable"
 ) -> AnnotationFile:
-    """Return a new document with updated or cleared recording defaults."""
+    """Update or clear one level's defaults without changing the other."""
     extension = _extension(document)
+    key = _settings_key(level)
     if settings is None:
-        extension.pop("snap_settings", None)
+        extension.pop(key, None)
     else:
-        extension["snap_settings"] = settings.as_dict()
+        extension[key] = settings.as_dict()
     extensions = dict(document.extensions)
     if set(extension) == {"version"}:
         extensions.pop("soundlab", None)
@@ -238,13 +299,19 @@ class BoundaryInfo:
             )
         if self.result.start < self.rough.start or self.result.stop > self.rough.stop:
             raise ValueError("boundary result outside the rough box")
-        region = self.background.region
-        if region is not None and (region.low, region.high, region.channel) != (
-            self.rough.low,
-            self.rough.high,
-            self.rough.channel,
-        ):
-            raise ValueError("background must use the search band and channel")
+        for region in self.background.outside:
+            if region.start < self.rough.stop and region.stop > self.rough.start:
+                raise ValueError("outside background overlaps the search interval")
+        regions = self.background.outside
+        if self.background.region is not None:
+            regions = (self.background.region,)
+        for region in regions:
+            if (region.low, region.high, region.channel) != (
+                self.rough.low,
+                self.rough.high,
+                self.rough.channel,
+            ):
+                raise ValueError("background must use the search band and channel")
 
     def as_dict(self) -> dict[str, Any]:
         """Encode current boundaries. The annotation itself supplies the result."""

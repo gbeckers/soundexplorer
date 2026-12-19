@@ -65,7 +65,7 @@ def test_the_browser_of_the_lab_has_its_tools(app, wav):
     panel.settings_action.setChecked(True)
     app.processEvents()
     assert tools.annotator.strip_area.isVisible() and tools.form.isVisible()
-    assert panel.status.text().startswith("Annotating syllables")
+    assert panel.status.text().startswith("Annotating songs")
     tools.annotator.set_active(False)
     assert panel.status.text().startswith("Annotation mode ended")
     window.close()
@@ -75,9 +75,11 @@ def test_tools_take_what_the_panel_already_shows(app, wav):
     """Put on a panel after a recording was opened in it, as a window does."""
     own = SnapSettings(threshold_db=9, hop=32)
     file = wav.with_name("rec.wav.annot.json")
-    with_snap_settings(AnnotationFile((Annotation(0, 10),)), own).write(file)
+    with_snap_settings(AnnotationFile((Annotation(0, 10),)), own, level="song").write(
+        file
+    )
     window = BrowserWindow(wav)
-    assert snap_settings(window.panel.annotation_document) == own
+    assert snap_settings(window.panel.annotation_document, level="song") == own
     tools = LabTools(window.panel)
     assert tools.own == own == tools.settings == tools.form.settings()
     # Settings of the recording go through the panel into its file.
@@ -85,9 +87,11 @@ def test_tools_take_what_the_panel_already_shows(app, wav):
     tools.snap_changed.connect(lambda: told.append(tools.settings))
     assert tools.set_own(SnapSettings(dip_db=6))
     assert told == [SnapSettings(dip_db=6)]
-    assert snap_settings(read_annotation_file(file)) == SnapSettings(dip_db=6)
+    assert snap_settings(read_annotation_file(file), level="song") == SnapSettings(
+        dip_db=6
+    )
     assert tools.set_own(None) and tools.settings == tools.defaults
-    assert snap_settings(read_annotation_file(file)) is None
+    assert snap_settings(read_annotation_file(file), level="song") is None
     window.close()
 
 
@@ -104,5 +108,5 @@ def test_the_lab_is_the_explorer_with_its_tools(app, wav):
     texts = [a.text() for a in window.annotate_menu.actions() if a.text()]
     assert texts[0] == "Annotation &mode" and texts[-2:] == ["&Undo", "&Redo"]
     window.tools.annotator.set_active(True)
-    assert window.browser.status.text().startswith("Annotating syllables")
+    assert window.browser.status.text().startswith("Annotating songs")
     window.close()
