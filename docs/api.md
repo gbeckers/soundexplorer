@@ -65,12 +65,14 @@ settings can change from one version to the next.
 
 ## Building on the browser
 
-A program that adds to the browser, as the lab does, uses what
-`BrowserPanel` offers to tools.
+See [Embedding the sound browser](embedding.md) for a runnable example.
 
 ```{eval-rst}
 .. autoclass:: soundexplorer.browser.BrowserPanel
-   :no-members:
+   :members: open, show_sound, reload, release, show_message, show_channels, toggle_play, external_annotations, set_external_annotations, highlight_annotation, select_annotation, store_annotations, add_below_view, add_settings, add_status
+
+.. autoclass:: soundexplorer.browser.SpectrogramView
+   :members: set_view, set_band, select, zoom_to_selection, listen, played, frame_at, annotation_at, set_highlighted
 
 .. autoclass:: soundexplorer.browser.Source
    :members:
