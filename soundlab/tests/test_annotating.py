@@ -56,6 +56,7 @@ def window(app, wav):
     app.processEvents()
     assert panel.view.finish()
     window.tools.annotator.set_active(True)
+    window.tools.annotator.set_level("syllable")  # free annotation
     yield window
     window.close()
 
@@ -118,8 +119,10 @@ def test_syllables_are_parts_of_their_song(window, wav):
     annotator.level_actions[0].trigger()  # songs
     assert annotator.level == "song"
     draw(view, 0.2, 0.85, 2000, 7000)
+    draw(view, 0.05, 0.15, 4000, 4000)
     key(view, Qt.Key.Key_1)
     key(view, Qt.Key.Key_Return)
+    annotator.cancel()
     annotator.set_level("syllable")
     draw(view, 0.37, 0.45, 3000, 5000)
     key(view, Qt.Key.Key_Return)
@@ -350,6 +353,7 @@ def test_annotators_and_their_files(app, wav):
     view = panel.view
     view.listen(1)
     draw(view, 0.27, 0.37, 3000, 5000)
+    draw(view, 0.05, 0.15, 4000, 4000)
     key(view, Qt.Key.Key_Return)
     assert panel.annotations_file == wav.with_name("rec.wav.hanna.annot.json")
     (kept,) = read_annotations(panel.annotations_file)
@@ -420,9 +424,11 @@ def test_levels_can_be_hidden_and_are_drawn_their_own_way(window, app):
     assert view.flag_marks["shifted"] == "S"
     annotator.set_level("song")
     draw(view, 0.2, 0.85, 2000, 7000)
+    draw(view, 0.05, 0.15, 4000, 4000)
     key(view, Qt.Key.Key_1)
     key(view, Qt.Key.Key_F, SHIFT)
     key(view, Qt.Key.Key_Return)
+    annotator.cancel()
     annotator.set_level("syllable")
     draw(view, 0.27, 0.37, 3000, 5000)
     key(view, Qt.Key.Key_S, SHIFT)
@@ -484,6 +490,7 @@ def test_a_recording_is_opened_with_its_own_settings(app, wav):
     with_snap_settings(AnnotationFile(), own).write(file_of(wav))
     window = LabBrowserWindow(wav)
     form = window.tools.form
+    window.tools.annotator.set_level("syllable")
     assert window.tools.settings == own == window.tools.annotator.settings
     assert form.settings() == own
     assert (form.threshold_db.value(), form.dip_db.value()) == (9, 6)
@@ -706,7 +713,11 @@ def test_looking_again_is_let_go_of_with_esc(window, wav):
     assert annotator.pending is None and "Choose an annotation" in panel.status.text()
 
 
-def test_an_annotation_looked_in_again_can_be_split(window, wav):
+def test_an_annotation_looked_in_again_can_be_split(window, wav, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from soundlab import _corrections
+
     panel = window.panel
     view, form = panel.view, window.tools.form
     form.min_gap.setValue(50)  # the trill is kept as one
@@ -717,9 +728,22 @@ def test_an_annotation_looked_in_again_can_be_split(window, wav):
     key(view, Qt.Key.Key_Return, SHIFT)
     form.only_box.setChecked(True)
     form.dip_db.setValue(6)
+    (source,) = panel.annotations
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Cancel
+    )
+    key(view, Qt.Key.Key_R, CONTROL)
+    assert panel.annotations == [source]
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes
+    )
     key(view, Qt.Key.Key_R, CONTROL)
     parts = read_annotations(file_of(wav))  # in place of the one
-    assert len(parts) == len(TRILL) and all(p.label == "D" for p in parts)
+    assert len(parts) == len(TRILL) and all(not p.label for p in parts)
+    for part in parts:
+        assert boundary_info(part).method == "split"
+        assert _corrections.derivation(part)["history"][source.id]["label"] == "D"
+    assert panel.undo() and panel.annotations == [source]
 
 
 def test_looking_again_takes_no_neighbour_into_an_annotation(window, wav):
@@ -901,24 +925,22 @@ def test_a_single_sound_has_no_split_preview(window):
     assert view.preview == () and annotator.preview == []
 
 
-def test_the_split_preview_of_an_annotation_chosen_and_turned_off(window):
+def test_review_from_selected_song_uses_marked_noise(window):
     panel = window.panel
     view, annotator = panel.view, window.tools.annotator
     annotator.set_level("noise")  # the background of the tight box of the song
     draw(view, 0.05, 0.15, 3000, 7000)
     key(view, Qt.Key.Key_Return)
-    annotator.set_level("song")
-    draw(view, 0.58, 0.74, 4000, 6000)
-    key(view, Qt.Key.Key_Return)  # a song around the trill
+    # A legacy song without a saved reference or snapping history.
+    assert panel.store_annotations([*panel.annotations, review_song()])
     annotator.choose(1)
-    annotator.set_level("syllable")  # as Ctrl+2: the song stays chosen
-    annotator.refresh_preview()
+    key(view, Qt.Key.Key_2, CONTROL)
+    assert window.tools.review.song_id == panel.annotations[1].id
     assert len(view.preview) == len(TRILL)
-    annotator.preview_action.trigger()  # off
-    annotator.refresh_preview()
+    assert "noise marked" in window.tools.review.background
+    window.tools.review.discard()
     assert view.preview == ()
-    annotator.preview_action.trigger()
-    annotator.refresh_preview()
+    window.tools.review.preview()
     assert len(view.preview) == len(TRILL)
     song = panel.annotations[1]
     assert annotator.split()
@@ -986,7 +1008,811 @@ def test_background_error_is_not_treated_as_short_noise(window, monkeypatch):
     def fail(*args):
         raise ValueError("invalid noise data")
 
-    monkeypatch.setattr("soundlab._annotating._background", fail)
+    monkeypatch.setattr("soundlab._review._background", fail)
     draw(panel.view, 0.27, 0.37, 3000, 5000)
     assert "invalid noise data" in annotator.message
     assert annotator.pending.estimate is None
+
+
+def review_song(start=0.56, stop=0.76, channel=1):
+    return Annotation(
+        round(start * RATE),
+        round(stop * RATE),
+        4000 / RATE,
+        6000 / RATE,
+        channel,
+        level="song",
+        label="S",
+        flags={"focal"},
+        note="field",
+        annotator="original",
+    )
+
+
+def test_review_overlap_preview_apply_and_undo(window, wav, app):
+    from soundlab import _review
+
+    panel, tools = window.panel, window.tools
+    editor, review = tools.annotator, tools.review
+    song, other = review_song(), review_song(0.59, 0.72)
+    assert panel.store_annotations([song, other])
+    before = file_of(wav).read_bytes()
+    view = panel.view
+    old = (view.start, view.stop, view.low, view.high)
+    editor.annotator = "assistant"
+    editor.choose(0)
+    review.action.trigger()
+    app.processEvents()
+    assert review.song == song and review.bar.isVisible()
+    assert len(review.parts) == len(view.preview) == len(TRILL)
+    assert not review.mark.isEnabled()
+    tools.form.min_gap.setValue(50)
+    assert not review.apply() and not view.preview
+    review.preview()
+    assert len(review.parts) == len(view.preview) == 1
+    assert tools.own is None and file_of(wav).read_bytes() == before
+    review.discard()
+    assert not view.preview and review.settings == tools.settings
+    review.preview()
+    proposed = review.parts.copy()
+    assert review.apply() and not review.apply()
+    assert not view.preview
+    assert _review.children(song, panel.annotations) == proposed
+    for part in proposed:
+        assert part.parent == song.id and part.annotator == "assistant"
+        assert not part.label and not part.flags and not part.note
+        assert (part.low, part.high) == (song.low, song.high)
+        assert boundary_info(part).method == "split"
+    assert panel.undo() and panel.annotations == [song, other]
+    assert panel.redo()
+    review.preview()
+    assert not review.apply_button.isEnabled() and not review.apply()
+    assert review.decide("reviewed")
+    assert "Reviewed" in review.summary.text()
+    assert editor.step(1) and panel.annotations[editor.chosen] == proposed[0]
+    editor.set_label("A")
+    assert "Reviewed" in review.summary.text()
+    assert editor.remove()
+    assert "Needs review" in review.summary.text()
+    assert panel.undo()
+    assert "Reviewed" in review.summary.text()
+    review.step(1)
+    assert review.song == other
+    review.close()
+    assert (view.start, view.stop, view.low, view.high) == pytest.approx(old)
+    assert not view.preview and not review.song_id
+    editor.choose(0)
+    editor.set_level("syllable")
+    assert not editor.split()
+    assert len(panel.annotations) == len(TRILL) + 2
+
+
+def test_review_all_channels_and_exclusion(window, wav, monkeypatch):
+    panel = window.panel
+    review = window.tools.review
+    song = review_song(channel=None)
+    assert panel.store_annotations([song])
+    review.open(song.id)
+    assert not review.parts and "channel" in review.details.text()
+    review.channel.setCurrentIndex(2)
+    assert len(review.parts) == len(TRILL)
+    with monkeypatch.context() as m:
+        m.setattr(panel, "_save_document", lambda **kwargs: False)
+        assert not review.apply()
+        assert panel.annotations == [song] and review.apply_button.isEnabled()
+    assert review.decide("excluded", "another bird")
+    assert (
+        "Excluded" in review.summary.text() and "another bird" in review.details.text()
+    )
+    review.preview()
+    assert not review.apply()
+    assert review.decide("reopen")
+    review.preview()
+    assert review.apply()
+    assert all(a.channel == 1 for a in panel.annotations if a.parent)
+    panel.variant = "second"
+    panel._load_annotations()
+    assert not review.song_id and not review.apply()
+    assert not panel.annotations
+
+
+def test_review_zero_results_and_failed_read(window, monkeypatch):
+    panel, tools = window.panel, window.tools
+    song = review_song(0.02, 0.13)
+    assert panel.store_annotations([song])
+    review = tools.review
+    review.open(song.id)
+    assert "0 proposed" in review.summary.text() and not review.apply()
+
+    def fail(*args):
+        raise ValueError("unavailable samples")
+
+    monkeypatch.setattr("soundlab._review.propose", fail)
+    review.preview()
+    assert "unavailable samples" in review.details.text() and not review.apply()
+    assert panel.undo() and not review.song_id
+
+
+def test_review_insert_uses_explicit_parent_and_defaults(window):
+    panel, tools = window.panel, window.tools
+    song, other = review_song(0.2, 0.55), review_song(0.25, 0.5)
+    assert panel.store_annotations([song, other])
+    review = tools.review
+    review.open(song.id)
+    tools.form.threshold_db.setValue(16)
+    review.defaults.click()
+    assert tools.own == SnapSettings(threshold_db=16)
+    draw(panel.view, 0.27, 0.37, 4000, 5800)
+    tools.form.threshold_db.setValue(19)
+    assert tools.annotator.pending.settings == SnapSettings(threshold_db=19)
+    assert not review.preview_button.isEnabled()
+    assert tools.annotator.accept()
+    assert next(a for a in panel.annotations if a.level == "syllable").parent == song.id
+    assert panel.undo()
+    assert snap_settings(panel.annotation_document) == tools.own
+    review.preview()
+    key(panel.view, Qt.Key.Key_Escape)
+    assert review.song_id and not panel.view.preview
+    key(panel.view, Qt.Key.Key_Escape)
+    assert not review.song_id
+
+
+def test_review_context_action_and_source_switch(window, wav):
+    from PySide6.QtWidgets import QMenu
+
+    panel = window.panel
+    editor, review = window.tools.annotator, window.tools.review
+    editor.set_active(False)
+    song = review_song()
+    assert panel.store_annotations([song])
+    menu = QMenu(panel)
+    panel.annotation_menu.emit(menu, 0)
+    menu.actions()[0].trigger()
+    assert review.song == song and editor.active
+    assert review.parts
+    review.edit(SnapSettings(dip_db=12))
+    assert panel.open(wav)
+    QTest.qWait(90)
+    assert not review.song_id and not editor.active and not panel.view.preview
+    assert not review.apply() and panel.annotations == [song]
+
+
+def test_review_protects_excluded_children(window):
+    panel = window.panel
+    editor, review = window.tools.annotator, window.tools.review
+    song = review_song()
+    assert panel.store_annotations([song])
+    review.open(song.id)
+    assert review.apply() and review.decide("excluded", "echo")
+    assert not panel.remove_annotation(1)
+    review.close()
+    editor.choose(1)
+    assert not editor.remove() and not editor.reopen()
+    assert not panel.edit_annotation(1, "X", "")
+    review.open(song.id)
+    assert review.decide("reopen")
+    assert panel.remove_annotation(1)
+
+
+def test_invalid_song_review_refuses_writes(app, wav):
+    from dataclasses import replace
+
+    song = replace(
+        review_song(),
+        extensions={
+            "soundlab": {"version": 1, "segmentation_review": {"future": True}}
+        },
+    )
+    path = file_of(wav)
+    AnnotationFile((song,)).write(path)
+    original = path.read_bytes()
+    window = LabBrowserWindow(wav)
+    assert window.panel.annotations_error
+    assert not window.panel.store_annotations([])
+    assert path.read_bytes() == original
+    window.close()
+
+
+def test_song_first_then_review_with_original_margins(window, wav):
+    panel, tools = window.panel, window.tools
+    editor, review, view = tools.annotator, tools.review, panel.view
+    editor.set_active(False)
+    editor.set_active(True)
+    assert editor.level == "song"
+    tools.form.policy.setCurrentText("Automatic margins")
+    tools.form.threshold_db.setValue(15)
+    draw(view, 0.58, 0.74, 4000, 6000)
+    editor.refresh_preview()
+    assert view.rough and not view.preview
+    key(view, Qt.Key.Key_2, CONTROL)
+    assert editor.pending and editor.level == "song" and not view.preview
+    key(view, Qt.Key.Key_Return)
+    editor.refresh_preview()
+    assert not view.preview and not review.song_id
+    (song,) = panel.annotations
+    info = boundary_info(song)
+    assert info.rough.start < song.start < song.stop < info.rough.stop
+    key(view, Qt.Key.Key_2, CONTROL)
+    assert review.song == song and len(view.preview) == len(TRILL)
+    child = boundary_info(review.parts[0])
+    assert (child.rough.start, child.rough.stop) == (song.start, song.stop)
+    assert child.background.method == "song_margins"
+    assert child.background.region == info.rough
+    assert child.background.level_db == info.background.level_db
+    assert review.settings == SnapSettings()
+    tools.form.threshold_db.setValue(17)
+    review.defaults.click()
+    review.close()
+    assert editor.level == "song" and not view.preview
+    panel.open(wav)
+    assert tools.own == SnapSettings(threshold_db=15)
+    assert snap_settings(panel.annotation_document) == SnapSettings(threshold_db=17)
+
+
+def test_temporary_noise_during_review(window):
+    panel, tools = window.panel, window.tools
+    editor, review, view = tools.annotator, tools.review, panel.view
+    song = review_song()
+    assert panel.store_annotations([song])
+    review.open(song.id)
+    tools.form.threshold_db.setValue(15)
+    review.preview()
+    for accept in (False, True):
+        key(view, Qt.Key.Key_3, CONTROL)
+        assert not view.preview and not tools.form.isEnabled()
+        view.set_view(0, RATE)
+        draw(view, 0.05, 0.15, 4100, 5900)
+        key(view, Qt.Key.Key_Return if accept else Qt.Key.Key_Escape)
+        assert review.song.id == song.id and editor.level == "syllable"
+        assert tools.form.isEnabled() and review.settings.threshold_db == 15
+        assert len(review.parts) == len(TRILL)
+        bg = boundary_info(review.parts[0]).background
+        if accept:
+            assert len(panel.annotations) == 1
+            assert bg.method == "reference" and near(bg.region.start, 0.05)
+            assert panel.undo() and panel.annotations == [song]
+        else:
+            assert bg.method == "outside" and panel.annotations == [song]
+
+
+def test_explicit_song_reference_reuse_replace_and_reopen(window, wav):
+    from soundlab import _review
+
+    panel, tools = window.panel, window.tools
+    editor, review, view = tools.annotator, tools.review, panel.view
+    editor.set_level("song")
+    draw(view, 0.27, 0.37, 3000, 5000)
+    assert editor.pending.waiting and editor.pending.estimate is None
+    assert not editor.accept() and not file_of(wav).exists()
+    rough = view.selection
+    draw(view, 0.04, 0.14, 1000, 1000)
+    assert view.reference_channel == 1
+    assert (view.reference.low, view.reference.high) == (rough.low, rough.high)
+    assert near(view.selection.start, 0.30)
+    assert editor.accept()
+    (first,) = panel.annotations
+    ref = _review.reference(first)
+    assert boundary_info(first).background.region == ref
+    draw(view, 0.58, 0.74, 4000, 6000)
+    key(view, Qt.Key.Key_3, CONTROL | SHIFT)
+    assert editor.accept()
+    first, song = panel.annotations
+    copied = _review.reference(song)
+    assert copied.start == ref.start and copied.low != ref.low
+    # A nearer standalone noise annotation must not replace the song reference.
+    noise = Annotation(25000, 26500, channel=1, level="noise")
+    assert panel.store_annotations([first, noise, song])
+    panel.open(wav)
+    editor.choose(2)
+    editor.set_level("syllable")
+    assert len(review.parts) == len(TRILL)
+    assert boundary_info(review.parts[0]).background == boundary_info(song).background
+    assert review.apply()
+    saved = _review.children(song, panel.annotations)
+    key(view, Qt.Key.Key_3, CONTROL)
+    view.set_view(0, RATE)
+    draw(view, 0.8, 0.9, 5000, 5000)
+    key(view, Qt.Key.Key_Return)
+    assert near(_review.reference(review.song).start, 0.8)
+    assert _review.children(song, panel.annotations) == saved
+    assert _review.reference(panel.annotations[0]) == ref
+    assert boundary_info(review.song) == boundary_info(song)
+    assert panel.undo() and review.song == song
+
+
+def test_reference_must_fit_and_not_overlap_accepted_song(window):
+    panel = window.panel
+    editor, view = window.tools.annotator, panel.view
+    editor.set_level("song")
+    draw(view, 0.55, 0.75, 4000, 6000)
+    editor._reference_made(0, 100)
+    assert "full window" in editor.message and not editor.accept()
+    draw(view, 0.60, 0.68, 5000, 5000)
+    assert not editor.accept() and "overlap" in editor.message
+    key(view, Qt.Key.Key_3, CONTROL)
+    draw(view, 0.56, 0.58, 5000, 5000)
+    assert editor.accept()
+    (song,) = panel.annotations
+    key(view, Qt.Key.Key_3, CONTROL)
+    draw(view, 0.61, 0.69, 5000, 5000)
+    assert "overlap" in editor.message and not editor.accept()
+    key(view, Qt.Key.Key_Escape)
+    assert panel.annotations == [song] and not editor.edit_reference
+
+
+def test_unfinished_reference_does_not_follow_recording(window, wav):
+    panel = window.panel
+    editor, view = window.tools.annotator, panel.view
+    editor.set_level("song")
+    draw(view, 0.58, 0.74, 4000, 6000)
+    assert editor.pending.waiting
+    panel.open(wav)
+    assert editor.pending is None and view.reference is None
+    draw(view, 0.58, 0.74, 4000, 6000)
+    assert editor.pending.waiting
+    draw(view, 0.04, 0.14, 1000, 1000)
+    assert editor.accept()
+    original = file_of(wav).read_bytes()
+    key(view, Qt.Key.Key_3, CONTROL)
+    draw(view, 0.80, 0.91, 5000, 5000)
+    assert editor.draft
+    panel.open(wav)
+    assert not editor.edit_reference and editor.draft is None
+    assert not editor.accept() and file_of(wav).read_bytes() == original
+
+
+def test_manual_song_and_reopened_song_keep_reference(window):
+    from soundlab import _review
+
+    panel = window.panel
+    editor, view = window.tools.annotator, panel.view
+    editor.set_level("song")
+    draw(view, 0.58, 0.74, 4000, 6000)
+    draw(view, 0.04, 0.14, 1000, 1000)
+    view.select(0.59 * RATE, 0.72 * RATE, 4000, 6000)
+    view.selection_made.emit(False)
+    assert editor.accept()
+    (song,) = panel.annotations
+    assert boundary_info(song).method == "manual"
+    region = _review.reference(song)
+    assert region is not None
+    assert editor.reopen()
+    assert editor.pending.estimate.background.region == region
+    assert editor.accept()
+    assert _review.reference(panel.annotations[0]) == region
+
+
+def test_review_manual_menu_split_and_keyboard_merge(window, wav, monkeypatch):
+    from PySide6.QtWidgets import QMenu
+
+    from soundlab import _corrections, _review
+
+    panel = window.panel
+    editor, review = window.tools.annotator, window.tools.review
+    song = review_song()
+    assert panel.store_annotations([song])
+    review.open(song.id)
+    assert review.apply() and review.decide("reviewed")
+    song = review.song
+    before = panel.annotations
+    first = _review.children(song, before)[0]
+    frame = first.start + 17
+    menu = QMenu()
+    menu.setProperty("frame", frame)
+    panel.annotation_menu.emit(menu, before.index(first))
+    split, previous, following = menu.actions()[:3]
+    assert split.isEnabled() and not previous.isEnabled() and following.isEnabled()
+    editor.annotator = "new"
+    split.trigger()
+    assert "Needs review" in review.summary.text()
+    assert not review.parts
+    after = panel.annotations
+    left, right, *others = _review.children(song, after)
+    assert left.stop == right.start == frame
+    assert left.start == first.start and right.stop == first.stop
+    assert left.annotator == right.annotator == "new"
+    assert after[editor.chosen] == right
+    assert (
+        _corrections.derivation(left)["history"][first.id]["extensions"]
+        == first.extensions
+    )
+    assert (
+        panel.undo()
+        and panel.annotations == before
+        and "Reviewed" in review.summary.text()
+    )
+    assert panel.redo() and panel.annotations == after
+    editor.choose(after.index(right))
+    key(panel.view, Qt.Key.Key_BracketLeft, CONTROL)
+    merged, *remaining = _review.children(song, panel.annotations)
+    assert merged.start == first.start and merged.stop == first.stop
+    assert merged.id != first.id and remaining == others
+    assert _corrections.derivation(merged)["sources"] == [left.id, right.id]
+    assert panel.undo() and panel.annotations == after
+    # Failed writes must leave the document and undo history in place.
+    with monkeypatch.context() as m:
+        m.setattr(panel, "store_annotations", lambda *args: False)
+        assert not review.correct(left, 1)
+    assert panel.annotations == after and panel.undo() and panel.annotations == before
+    panel.open(wav)
+    assert panel.annotations == before
+
+
+def test_correction_metadata_confirmation_and_protection(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    panel, review = window.panel, window.tools.review
+    song = review_song()
+    a = Annotation(
+        28000,
+        29000,
+        parent=song.id,
+        level="syllable",
+        label="A",
+        note="first",
+        channel=1,
+    )
+    b = Annotation(30000, 31000, parent=song.id, level="syllable", label="B", channel=1)
+    marker = Annotation(28001, parent=a.id)
+    assert panel.store_annotations([song, a, marker, b])
+    review.open(song.id)
+    assert not review.correct(a, 1)
+    assert not review.correct(a, 0, 28500)
+    assert panel.store_annotations([song, a, b])
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Cancel
+    )
+    assert not review.correct(a, 1) and panel.annotations == [song, a, b]
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes
+    )
+    assert review.correct(a, 1)
+    song, merged = panel.annotations
+    assert merged.start == a.start and merged.stop == b.stop and not merged.label
+    assert review.decide("excluded", "echo")
+    assert not review.correct(merged, 0, 30000)
+
+
+def test_review_split_at_pointer(window, monkeypatch, app):
+    from PySide6.QtGui import QCursor
+
+    panel, review = window.panel, window.tools.review
+    song = review_song()
+    # The only syllable can have exactly the same footprint as its song.
+    a = Annotation(
+        song.start,
+        song.stop,
+        song.low,
+        song.high,
+        parent=song.id,
+        level="syllable",
+        channel=1,
+    )
+    assert panel.store_annotations([song, a])
+    review.open(song.id)
+    app.processEvents()
+    view = panel.view
+    pos = point(view, 0.63, 5000)
+    monkeypatch.setattr(QCursor, "pos", lambda: view.mapToGlobal(pos))
+    key(view, Qt.Key.Key_K, CONTROL)
+    left, right = [a for a in panel.annotations if a.parent == song.id]
+    assert left.stop == right.start == round(view._frame_at(pos.x()))
+    assert not view.preview
+    window.tools.annotator.choose(panel.annotations.index(left))
+    key(view, Qt.Key.Key_BracketRight, CONTROL)
+    assert len(panel.annotations) == 2
+
+
+def test_review_exact_manual_drag_bypasses_analysis(window, monkeypatch):
+    import math
+
+    panel, tools = window.panel, window.tools
+    editor, review, view = tools.annotator, tools.review, panel.view
+    song = review_song()
+    assert panel.store_annotations([song])
+    review.open(song.id)
+    assert review.parts
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Manual insertion must bypass edge estimation")
+
+    monkeypatch.setattr("soundlab._annotating.snap", unexpected)
+    monkeypatch.setattr("soundlab._review.song_background", unexpected)
+    start, stop = point(view, 0.590, 5300), point(view, 0.615, 5300)
+    QTest.mousePress(view, Qt.MouseButton.LeftButton, SHIFT | CONTROL, start)
+    QTest.mouseMove(view, stop)
+    assert (view.selection.low, view.selection.high) == (4000, 6000)
+    QTest.mouseRelease(view, Qt.MouseButton.LeftButton, SHIFT | CONTROL, stop)
+    assert not view.preview and not view.rough and not tools.form.isEnabled()
+    assert editor.pending.manual and not editor.split()
+    assert editor.accept()
+    assert tools.form.isEnabled()
+    original, child = panel.annotations
+    assert (
+        original == song and child.parent == song.id and child.channel == song.channel
+    )
+    assert (child.start, child.stop) == (
+        math.floor(view._frame_at(start.x())),
+        math.ceil(view._frame_at(stop.x())),
+    )
+    assert (child.low, child.high) == (song.low, song.high)
+    assert (
+        boundary_info(child).method == "manual"
+        and boundary_info(child).previous is None
+    )
+    assert panel.undo() and panel.annotations == [song]
+    review.close()
+    assert view.selection_band is None
+
+
+def test_review_band_actions_preserve_time_identity_and_estimate(window, monkeypatch):
+    from PySide6.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QMenu
+
+    panel, review = window.panel, window.tools.review
+    song = review_song()
+    assert panel.store_annotations([song])
+    review.open(song.id)
+    assert review.apply()
+    original, *siblings = panel.annotations[1:]
+
+    def trigger(text):
+        menu = QMenu()
+        panel.annotation_menu.emit(menu, 1)
+        action = next(a for a in menu.actions() if a.text().startswith(text))
+        assert action.isEnabled()
+        action.trigger()
+
+    def edit(dialog):
+        low, high = dialog.findChildren(QDoubleSpinBox)
+        ok = dialog.findChild(QDialogButtonBox).button(
+            QDialogButtonBox.StandardButton.Ok
+        )
+        low.setValue(6000)
+        assert not ok.isEnabled()
+        low.setValue(4750)
+        high.setValue(5250)
+        assert ok.isEnabled()
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(QDialog, "exec", edit)
+    trigger("Adjust band")
+    changed = panel.annotations[1]
+    assert (changed.low, changed.high) == (4750 / RATE, 5250 / RATE)
+    assert (changed.id, changed.start, changed.stop) == (
+        original.id,
+        original.start,
+        original.stop,
+    )
+    assert boundary_info(changed).previous == boundary_info(original)
+    assert panel.annotations == [song, changed, *siblings]
+    trigger("Use song band")
+    restored = panel.annotations[1]
+    assert (restored.low, restored.high) == (song.low, song.high)
+    assert boundary_info(restored).previous == boundary_info(original)
+    assert panel.undo() and panel.annotations[1] == changed
+    assert panel.undo() and panel.annotations[1] == original
+
+
+def test_single_syllable_recalculation_uses_local_settings_and_song_reference(window):
+    from PySide6.QtWidgets import QMenu
+
+    from soundlab import Box, _review
+
+    panel, tools = window.panel, window.tools
+    editor, review, view = tools.annotator, tools.review, panel.view
+    song = _review.with_reference(review_song(0.59, 0.74), Box(1000, 5000))
+    child = Annotation(
+        round(0.597 * RATE),
+        round(0.613 * RATE),
+        4500 / RATE,
+        5500 / RATE,
+        1,
+        label="A",
+        note="original",
+        flags={"buzz"},
+        level="syllable",
+        parent=song.id,
+        annotator="HB",
+    )
+    assert panel.store_annotations([song, child])
+    review.open(song.id)
+    review.edit(SnapSettings(threshold_db=18))
+    menu = QMenu()
+    panel.annotation_menu.emit(menu, 1)
+    next(a for a in menu.actions() if a.text().startswith("Recalculate")).trigger()
+    estimate = editor.pending.estimate
+    assert estimate.settings.threshold_db == 18 and estimate.rough.start == song.start
+    assert (
+        estimate.background.region.start == 1000
+        and estimate.background.region.low == child.low
+    )
+    assert not view.preview and panel.annotations == [song, child]
+    key(view, Qt.Key.Key_Escape)
+    assert not editor.pending and panel.annotations == [song, child]
+    editor.choose(1)
+    key(view, Qt.Key.Key_Return, SHIFT)
+    assert editor.accept()
+    saved, part = panel.annotations
+    assert saved == song and part.id == child.id and part.parent == song.id
+    assert (part.label, part.note, part.flags, part.annotator) == (
+        "A",
+        "original",
+        child.flags,
+        "HB",
+    )
+    assert boundary_info(part) == estimate
+    assert near(part.start, 0.60) and near(part.stop, 0.61)
+    assert panel.undo() and panel.annotations == [song, child]
+
+
+def test_review_no_overlap_or_failed_recalculation_cannot_replace_child(
+    window, monkeypatch
+):
+    panel, tools = window.panel, window.tools
+    song = review_song()
+    child = Annotation(
+        27000, 27600, song.low, song.high, 1, level="syllable", parent=song.id
+    )
+    assert panel.store_annotations([song, child])
+    tools.review.open(song.id)
+    assert tools.review.recalculate(child)
+    assert "No overlapping" in tools.annotator.message
+    assert not tools.annotator.accept()
+
+    def fail(*args):
+        raise ValueError("unavailable samples")
+
+    monkeypatch.setattr("soundlab._review.song_background", fail)
+    tools.form.threshold_db.setValue(20)
+    assert "unavailable samples" in tools.annotator.message
+    assert not tools.annotator.accept()
+    assert panel.annotations == [song, child]
+
+
+def test_review_snapped_insert_uses_song_band_and_outside_reference(window):
+    panel, tools = window.panel, window.tools
+    song = review_song()
+    assert panel.store_annotations([song])
+    review = tools.review
+    review.open(song.id)
+    review.edit(SnapSettings(threshold_db=18))
+    review.preview()
+    reference = boundary_info(review.parts[0]).background
+    assert reference.method == "outside"
+    draw(panel.view, 0.592, 0.615, 4200, 4300)
+    estimate = tools.annotator.pending.estimate
+    assert estimate.background == reference
+    assert estimate.settings == review.settings == SnapSettings(threshold_db=18)
+    assert (estimate.rough.low, estimate.rough.high) == (song.low, song.high)
+    assert tools.annotator.accept()
+    _, kept = panel.annotations
+    assert boundary_info(kept) == estimate
+    assert near(kept.start, 0.60) and near(kept.stop, 0.61)
+
+
+def test_manual_review_never_runs_detector(window, wav, monkeypatch, app):
+    from PySide6.QtWidgets import QMenu
+
+    panel, tools = window.panel, window.tools
+    editor, review, view = tools.annotator, tools.review, panel.view
+    song, other = review_song(), review_song(0.78, 0.96)
+    assert panel.store_annotations([song, other])
+    original = file_of(wav).read_bytes()
+    assert review.manual_action in window.annotate_menu.actions()
+    assert not review.manual_action.isChecked()
+    review.manual_action.trigger()
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("A manual review must not ask the detector for suggestions")
+
+    for name in (
+        "_review.propose",
+        "_review.song_background",
+        "_annotating.snap",
+        "_annotating.split",
+        "_annotating._split_annotations",
+    ):
+        monkeypatch.setattr("soundlab." + name, unexpected)
+    editor.choose(0)
+    key(view, Qt.Key.Key_2, CONTROL)
+    app.processEvents()
+    assert review.manual and review.song == song
+    assert "Manual review" in review.summary.text()
+    assert "proposed" not in review.summary.text()
+    assert not review.manual_action.isEnabled()
+    assert tools.form.isHidden()
+    assert all(
+        w.isHidden()
+        for w in (
+            review.preview_button,
+            review.apply_button,
+            review.discard_button,
+            review.defaults,
+        )
+    )
+    review.edit(SnapSettings(dip_db=10))
+    review.preview()
+    review.defaults.click()
+    assert not review.apply() and not review.timer.isActive()
+    assert not view.preview and not review.parts and review.document is None
+    review.step(1)
+    assert review.manual and review.song == other and not view.preview
+    review.step(-1)
+    assert file_of(wav).read_bytes() == original
+    draw(view, 0.588, 0.617, 5000, 5000)
+    assert editor.pending.manual and editor.pending.estimate is None
+    assert view.rough is None
+    key(view, Qt.Key.Key_Return)
+    first = panel.annotations[editor.chosen]
+    assert first.parent == song.id and first.channel == song.channel
+    assert near(first.start, 0.588) and near(first.stop, 0.617)
+    assert (first.low, first.high) == (song.low, song.high)
+    assert (
+        boundary_info(first).method == "manual"
+        and boundary_info(first).previous is None
+    )
+    menu = QMenu(panel)
+    panel.annotation_menu.emit(menu, editor.chosen)
+    assert not any("Recalculate" in a.text() for a in menu.actions())
+    key(view, Qt.Key.Key_Return, SHIFT)
+    key(view, Qt.Key.Key_R, CONTROL)
+    assert not review.recalculate(first)
+    assert not editor.pending and not view.preview
+    assert review.correct(first, 0, (first.start + first.stop) // 2)
+    review.merge_selected(-1)
+    assert len(panel.annotations) == 3
+    assert review.decide("reviewed") and "Reviewed" in review.summary.text()
+    assert panel.undo() and panel.redo()
+    assert review.manual and not view.preview
+    review.close()
+    assert not review.manual and review.manual_action.isChecked()
+    assert review.manual_action.isEnabled() and not tools.form.isHidden()
+
+
+def test_manual_review_channels_tab_and_return_to_assisted(window, wav):
+    from PySide6.QtWidgets import QMenu
+
+    panel, tools = window.panel, window.tools
+    editor, review, view = tools.annotator, tools.review, panel.view
+    song = review_song(channel=None)
+    assert panel.store_annotations([song])
+    review.manual_action.trigger()
+    menu = QMenu(panel)
+    panel.annotation_menu.emit(menu, 0)
+    assert "manually" in menu.actions()[0].text()
+    menu.actions()[0].trigger()
+    assert review.manual and not review.editable
+    review.channel.setCurrentIndex(2)
+    assert review.editable and not view.preview
+    draw(view, 0.592, 0.615, 4500, 5500)
+    assert editor.accept_and_next() and editor.pending.manual
+    assert not editor.accept() and editor.pending.estimate is None
+    assert editor.accept()
+    assert all(
+        a.channel == 1 and boundary_info(a).method == "manual"
+        for a in panel.annotations
+        if a.parent
+    )
+    assert panel.undo() and panel.undo() and panel.annotations == [song]
+    assert review.decide("excluded", "overlap")
+    draw(view, 0.6, 0.7, 4500, 5500)
+    assert not editor.pending
+    assert review.decide("reopen")
+    assert panel.open(wav)
+    assert not review.song_id and review.manual_action.isChecked()
+    review.action.trigger()
+    assert review.manual and not review.document
+    review.close()
+    review.manual_action.trigger()
+    review.action.trigger()
+    review.channel.setCurrentIndex(2)
+    assert not review.manual and len(view.preview) == len(TRILL)
+    assert review.preview_button.isVisible() and not tools.form.isHidden()
+    review.edit(SnapSettings(threshold_db=18))
+    assert review.timer.isActive()
+    review.close()
+    review.manual_action.trigger()
+    review.action.trigger()
+    review.channel.setCurrentIndex(2)
+    QTest.qWait(90)
+    assert review.manual and not view.preview and not review.document

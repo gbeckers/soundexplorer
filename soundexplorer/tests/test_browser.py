@@ -13,7 +13,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("yaml")
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, Qt
-from PySide6.QtGui import QWheelEvent
+from PySide6.QtGui import QImage, QPainter, QWheelEvent
 from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QTreeWidgetItemIterator
@@ -1169,6 +1169,28 @@ def test_a_long_calibrated_amount_is_not_cut_off_beside_the_oscillogram(app, wav
 
 
 # --- annotations -------------------------------------------------------------
+
+
+def test_song_review_preview_shows_band_boundaries_and_timing_strip(window):
+    view = window.panel.view
+    view.annotation_focus = "song"
+    view.set_preview([Selection(24000, 48000, 4000, 8000)], view.channels[0])
+    plot = view._plot_rect()
+    image = QImage(view.size(), QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    with QPainter(image) as painter:
+        view._paint_preview(painter, plot, 0)
+
+    x = round(view._x_of(36000))
+    y = round(view._y_of(6000))
+    fill = image.pixelColor(x, y)
+    assert 0 < fill.alpha() < 255
+    assert fill.blue() > fill.green() > fill.red()
+    assert image.pixelColor(x, round(view._y_of(2000))).alpha() == 0
+    for frame in (24000, 48000):
+        edge = int(view._x_of(frame))
+        assert image.pixelColor(edge, y).alpha() > fill.alpha()
+    assert image.pixelColor(x, round(plot.bottom() - 6)).alpha() > fill.alpha()
 
 
 def test_a_selection_is_kept_as_an_annotation_beside_the_recording(window, wav, app):

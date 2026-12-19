@@ -312,12 +312,13 @@ def _bottoms(level: np.ndarray, columns: np.ndarray) -> np.ndarray:
 
 
 def _box_level(
-    sound: Sound, box: Annotation, settings: SnapSettings
+    sound: Sound, box: Annotation, settings: SnapSettings, *, pad: bool = True
 ) -> tuple[np.ndarray, int]:
     """The level of the box, and the frame on which its column 0 is centred.
 
     The box is read with half a window more on each side where the recording
     has it, so that the first and last column are centred on its edges.
+    With pad=False only windows entirely within the interval are used.
     """
     if box.stop is None:
         raise ValueError("a point cannot be used as a search interval")
@@ -330,8 +331,8 @@ def _box_level(
         )
     channel = 0 if box.channel is None else box.channel
     half = settings.window // 2
-    first = max(box.start - half, 0)
-    last = min(box.stop + half, sound.nframes)
+    first = max(box.start - half, 0) if pad else box.start
+    last = min(box.stop + half, sound.nframes) if pad else box.stop
     samples = sound.read_frames(first, last - first, channels=channel)
     level = band_level(
         samples,

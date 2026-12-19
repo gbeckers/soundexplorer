@@ -8,10 +8,12 @@ boundaries were chosen. Without `boundaries`, their origin is unknown.
 ## Two places for settings
 
 The document's `extensions.soundlab` object has an integer `version` of 1
-and an optional `snap_settings` object. These are defaults for future
-searches. Use `snap_settings(document)` to read them and
+and two optional objects for future searches. Existing `snap_settings`
+apply to syllables and `song_snap_settings` apply to songs.
+Use `snap_settings(document)` to read the syllable defaults and
 `with_snap_settings(document, settings)` to return an updated document.
-Passing `None` clears the defaults.
+Pass `level="song"` to either function for song settings.
+Passing `None` clears only the selected level's defaults.
 
 Each interval's `extensions.soundlab` object also has integer `version` 1.
 Its optional `boundaries` object describes a single result. Automatic
@@ -81,12 +83,47 @@ The settings `window` and `hop` are in frames. `smooth`, `min_gap` and
 each end. `threshold_db`, `decay_db` and `dip_db` are in decibels.
 Use null to disable decay or dip splitting. All numeric values must be finite.
 
+## Song reference
+
+A song interval may have an optional `extensions.soundlab.background_reference`
+object. Its two integer fields define a half-open interval of frames on the
+same source timeline as the song. For example, the following extension
+records a reference starting at frame 420000 and ending before frame 432000.
+
+```json
+{
+  "version": 1,
+  "background_reference": {"start_frame": 420000, "stop_frame": 432000}
+}
+```
+
+The start must be nonnegative and strictly less than the stop. The interval
+must be disjoint from the accepted song. It inherits the current analysis
+band and channel. It has no separate annotation ID. Changing this interval
+affects future searches. The historical measurements in `boundaries` stay
+with their respective estimates, including after manual corrections.
+
 ## Background
 
 The saved `level_db` is a relative band level from Soundlab's
 `band_level` calculation. It does not represent calibrated sound pressure.
 
+- `reference` stores the reference region's five box coordinates and
+  `level_db`. The first window starts at the first reference frame.
+  Advance by `hop` frames, keeping only windows entirely within the interval.
+  The estimate is the median of the resulting smoothed band levels in dB.
+  This method requires continuous coverage and at least one full window.
 - `margins` uses the median level of the two margins taken together.
+- `song_margins` stores the five box coordinates of the original song search
+  in the current analysis band and channel, plus the saved song `margin`
+  fraction. The syllable search box remains the accepted song. For each
+  end of the original box take the first or last `ceil(margin * n)` of
+  its `n` level columns, then take the median of the combined values.
+- `outside` stores an `outside` array of one or two boxes adjacent to the
+  song. Compute levels separately for each box using only complete windows
+  within it. Take the median of the pooled columns. See
+  [background during review](lab.md#background-during-review) for selection rules.
+  Older Soundlab versions may reject unfamiliar background methods.
 - `fixed` uses the supplied `floor_db`. A string supplied as `floor_from`
   is retained as an optional `annotation_id` reference. A reference alone
   cannot establish which samples were used.
@@ -134,3 +171,38 @@ Replay needs the same signal, channel arrangement and effective rate.
 A changed rate, unsupported version, invalid record or missing automatic
 estimate raises `ValueError`. To calculate at a new rate, deliberately
 make a fresh search with `snap` or `split` on the intended region.
+
+## Syllable correction history
+
+Splitting a saved syllable or merging two saved syllables in the desktop
+application gives each result a new ID, the same parent and channel, and
+the current annotator. Each result stores an optional `derivation` object
+under `extensions.soundlab`. Manual splits and merges have manual boundaries.
+An automatic split records each new estimate in its own `boundaries`.
+
+| Field | Meaning |
+|---|---|
+| `operation` | `split` or `merge` |
+| `sources` | One source ID for a split or two in temporal order for a merge |
+| `history` | Source and ancestor records keyed by their original IDs |
+
+Each record has a `box` with the five accepted coordinates, plus `level`,
+`parent`, `label`, `flags`, `note`, `annotator`, `usermetadata` and `extensions`.
+The original boundary estimate, if present, is in the recorded extensions.
+For a previously derived source, its `operation` and `sources` refer to the
+same flat history. This stores a shared ancestor once within each result.
+
+For example, to inspect the immediate sources of a corrected syllable
+read from an annotation file, use the following loop.
+
+```python
+origin = syllable.extensions.get("soundlab", {}).get("derivation")
+if origin:
+    for source_id in origin["sources"]:
+        source = origin["history"][source_id]
+        print(origin["operation"], source_id, source["box"], source["label"])
+```
+
+These IDs identify historical records. They need no corresponding live
+annotation. The history describes splits and merges only. It cannot
+reconstruct deleted annotations or every intermediate boundary adjustment.

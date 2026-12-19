@@ -57,5 +57,6 @@ boundaries
 :maxdepth: 2
 
 api
+vocalization-workflow
 annotation-proposal
 ```
