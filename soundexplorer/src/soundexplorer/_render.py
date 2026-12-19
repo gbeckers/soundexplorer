@@ -10,7 +10,7 @@ from PySide6.QtGui import QColor, QImage
 
 from sound import Sound
 
-from ._scan import Scan, Snapshot
+from .overview import OverviewRequest, OverviewResult
 
 
 @dataclass(frozen=True)
@@ -213,15 +213,20 @@ class _Picture:
 
 
 def paint_pictures(
-    scan: Scan, snaps: list[Snapshot], settings: ViewSettings, low: float, high: float
+    request: OverviewRequest,
+    result: OverviewResult,
+    settings: ViewSettings,
+    low: float,
+    high: float,
 ) -> dict[int, _Picture]:
-    """A picture of each channel of ``scan``, all to the same scale."""
-    snap = snaps[0]  # which columns hold data is the same for all
-    have = snap.count > 0
+    """A picture of each channel of the request, all to the same scale."""
+    result.validate(request)
+    snaps = result.channels
+    have = result.count > 0
     if not have.any():
         return {}
     # A column that is not reached yet borrows from the nearest that is.
-    columns = np.arange(scan.width)
+    columns = np.arange(request.width)
     filled = np.flatnonzero(have)
     right = np.clip(np.searchsorted(filled, columns), 0, len(filled) - 1)
     left = np.clip(right - 1, 0, len(filled) - 1)
@@ -230,7 +235,7 @@ def paint_pictures(
         filled[left],
         filled[right],
     )
-    source = np.where(snap.visited, columns, nearest)
+    source = np.where(result.visited, columns, nearest)
     gap = ~have[source]
 
     levels = []
@@ -240,13 +245,13 @@ def paint_pictures(
     # Channels are to one scale with those that measure the same: those
     # with the same reference by what they measured, the others by what
     # the recording can hold.
-    calibrations = [_calibration(scan.sound, c) for c in scan.channels]
+    calibrations = [_calibration(request.sound, c) for c in request.channels]
     offsets = [c.offset if c else 0.0 for c in calibrations]
     scales = [c.scale if c else 1.0 for c in calibrations]
     groups = [c.reference if c else None for c in calibrations]
     # Of the frequencies that are shown.
     nbins = levels[0].shape[1]
-    nyquist = scan.sound.samplerate / 2
+    nyquist = request.sound.samplerate / 2
     first = min(int(low / nyquist * nbins), nbins - 1)
     last = max(math.ceil(high / nyquist * nbins), first + 1)
     highest = [float(level[~gap, first:last].max()) for level in levels]
@@ -271,7 +276,7 @@ def paint_pictures(
     colormap = _COLORMAPS[settings.colormap]
     pictures = {}
     for i, (channel, snap, level) in enumerate(
-        zip(scan.channels, snaps, levels, strict=True)
+        zip(request.channels, snaps, levels, strict=True)
     ):
         floor, ceiling = bounds[groups[i]]
         floor, ceiling = floor - offsets[i], ceiling - offsets[i]
@@ -288,8 +293,8 @@ def paint_pictures(
         pictures[channel] = _Picture(
             image,
             pixels,
-            scan.start,
-            scan.stop,
+            request.start,
+            request.stop,
             snap.low[source],
             snap.high[source],
             amplitude,

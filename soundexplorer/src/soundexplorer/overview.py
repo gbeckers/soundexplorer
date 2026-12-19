@@ -1,0 +1,187 @@
+"""Qt-independent inputs and outputs for display overviews.
+
+A provider prepares a fresh job for each request. The browser runs the job on
+its reader thread and polls its status from the GUI thread. Measurements and
+playback never consume these summaries.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Protocol
+
+import numpy as np
+
+from sound import Extent, Sound
+
+from ._scan import Scan
+
+__all__ = [
+    "ChannelOverview",
+    "OverviewJob",
+    "OverviewProvider",
+    "OverviewRequest",
+    "OverviewResult",
+    "OverviewStatus",
+    "progressive_overview",
+]
+
+
+@dataclass(frozen=True)
+class OverviewRequest:
+    """One view on a borrowed Sound.
+
+    Columns divide the half-open frame interval evenly. Channels are zero-based
+    and ordered as displayed. The window has nfft frames and the transform
+    length is nfft times padding. No display colours or calibration are applied.
+    """
+
+    sound: Sound
+    start: float
+    stop: float
+    width: int
+    channels: tuple[int, ...] = (0,)
+    nfft: int = 1024
+    padding: int = 1
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.start < self.stop <= self.sound.nframes or self.width < 1:
+            raise ValueError("Invalid overview frame range or width")
+        if not self.channels or any(
+            not 0 <= c < self.sound.nchannels for c in self.channels
+        ):
+            raise ValueError("Invalid overview channels")
+        if self.nfft < 2 or self.padding < 1:
+            raise ValueError("Invalid overview window length or padding")
+
+    @property
+    def coverage(self) -> tuple[Extent, ...]:
+        """Defined frame ranges of the entire Sound, independent of sampling."""
+        return self.sound.coverage
+
+    @property
+    def edges(self) -> np.ndarray:
+        """Column boundaries in fractional recording frames."""
+        return np.linspace(self.start, self.stop, self.width + 1)
+
+    @property
+    def frequencies(self) -> np.ndarray:
+        """Centres of the one-sided FFT bins in Hz."""
+        return np.fft.rfftfreq(self.nfft * self.padding, 1 / self.sound.samplerate)
+
+
+@dataclass(frozen=True)
+class OverviewStatus:
+    """Cheap progress report, independent of the recording's coverage.
+
+    Increment version when a new result is available. Set ready when a first
+    preview can replace the previous picture. A finished job is always ready.
+    Progress is the fraction of planned work performed, from zero to one.
+    Sampled describes the plan, even when the work is finished. Providers
+    using a fixed number of windows per column can report that number too.
+    """
+
+    version: int
+    ready: bool
+    done: bool
+    progress: float
+    sampled: bool
+    windows_per_column: int | None = None
+
+
+@dataclass(frozen=True, eq=False)
+class ChannelOverview:
+    """Linear mean and peak bin powers (columns, bins), and waveform extrema.
+
+    A unit-amplitude bin-centred sinusoid at an interior bin gives unit peak
+    power. Low and high are one normalized sample minimum and maximum per
+    column. Values in columns without contributing windows are ignored.
+    """
+
+    mean: np.ndarray
+    peak: np.ndarray
+    low: np.ndarray
+    high: np.ndarray
+
+
+@dataclass(frozen=True, eq=False)
+class OverviewResult:
+    """A stable snapshot in request channel order, with shared column counts.
+
+    Count is the number of contributing windows. Visited records whether a
+    column has been inspected. Neither quantity determines whether audio
+    exists there. Consult the request's coverage for that. Providers must
+    leave published arrays unchanged as computation continues.
+    """
+
+    channels: tuple[ChannelOverview, ...]
+    count: np.ndarray
+    visited: np.ndarray
+
+    def validate(self, request: OverviewRequest) -> None:
+        """Check layout without traversing the spectral data."""
+        column = (request.width,)
+        spectrum = (request.width, request.nfft * request.padding // 2 + 1)
+        if len(self.channels) != len(request.channels):
+            raise ValueError("Overview channel count does not match request")
+        if self.count.shape != column or self.visited.shape != column:
+            raise ValueError("Overview column counts or flags do not match request")
+        for channel in self.channels:
+            if channel.mean.shape != spectrum or channel.peak.shape != spectrum:
+                raise ValueError("Overview spectrum does not match request")
+            if channel.low.shape != column or channel.high.shape != column:
+                raise ValueError("Overview waveform does not match request")
+
+
+class OverviewJob(Protocol):
+    """One cancellable computation. Status and result must be safe during run."""
+
+    def run(self, stop: Callable[[], bool]) -> bool:
+        """Compute on the worker thread. Return False when stop requests cancellation."""
+        ...
+
+    def status(self) -> OverviewStatus:
+        """Report progress without copying the picture."""
+        ...
+
+    def result(self) -> OverviewResult | None:
+        """Return a stable snapshot, or None if no preview is available yet."""
+        ...
+
+
+OverviewProvider = Callable[[OverviewRequest], OverviewJob]
+
+
+class _ProgressiveJob(Scan):
+    def status(self) -> OverviewStatus:
+        with self._lock:
+            return OverviewStatus(
+                version=self.version,
+                ready=self.first_round_done,
+                done=self.done,
+                progress=self.progress,
+                sampled=not self.exact,
+                windows_per_column=self.nwindows,
+            )
+
+    def result(self) -> OverviewResult:
+        snapshots = self.snapshots()
+        return OverviewResult(
+            tuple(ChannelOverview(s.mean, s.peak, s.low, s.high) for s in snapshots),
+            snapshots[0].count,
+            snapshots[0].visited,
+        )
+
+
+def progressive_overview(request: OverviewRequest) -> OverviewJob:
+    """Prepare the browser's default progressive scan, without reading audio."""
+    return _ProgressiveJob(
+        request.sound,
+        request.start,
+        request.stop,
+        request.width,
+        channels=request.channels,
+        nfft=request.nfft,
+        padding=request.padding,
+    )

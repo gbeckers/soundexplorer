@@ -39,7 +39,12 @@ from ._render import (
     _Picture,
     paint_pictures,
 )
-from ._scan import Scan
+from .overview import (
+    OverviewJob,
+    OverviewProvider,
+    OverviewRequest,
+    progressive_overview,
+)
 
 _LEFT, _RIGHT, _BOTTOM, _TOP = 52, 10, 24, 6
 _WAVE_HEIGHT, _WAVE_GAP = 64, 6
@@ -118,7 +123,12 @@ class SpectrogramView(QWidget):
     #: Emitted with the place of a click that did not move the view.
     clicked = Signal(float, float)
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        overview_provider: OverviewProvider = progressive_overview,
+    ) -> None:
         super().__init__(parent)
         self.sound: Sound | None = None
         #: The channels shown, from top to bottom; see :meth:`set_channels`.
@@ -191,10 +201,13 @@ class SpectrogramView(QWidget):
         self._adjusting: (
             tuple[Selection, str | None, str | None, float, float] | None
         ) = None
-        self.scan: Scan | None = None
+        self._overview_provider = overview_provider
+        self.overview_request: OverviewRequest | None = None
+        self.scan: OverviewJob | None = None
+        self._overview_error = ""
         self._worker: _Worker | None = None
         self._pictures: dict[int, _Picture] = {}  # by channel
-        self._shown: tuple[Scan, int] | None = None
+        self._shown_version: int | None = None
         self._scan_began = 0.0
         self._drag: tuple[float, float, float] | None = None
         # Where the left button was pressed, while it is.
@@ -226,7 +239,9 @@ class SpectrogramView(QWidget):
             self._worker = None
         self._poll.stop()
         self.sound = sound
-        self.scan = self._shown = None
+        self.scan = self.overview_request = None
+        self._shown_version = None
+        self._overview_error = ""
         self._pictures = {}
         self.selection = self._selecting = self._adjusting = self.playhead = None
         self.rough = self.highlighted = self.selection_channel = None
@@ -435,7 +450,7 @@ class SpectrogramView(QWidget):
     def _rescan(self) -> None:
         if self.sound is None or self._worker is None or self.stop <= self.start:
             return
-        self.scan = Scan(
+        self.overview_request = OverviewRequest(
             self.sound,
             self.start,
             self.stop,
@@ -444,38 +459,65 @@ class SpectrogramView(QWidget):
             nfft=self.settings.nfft,
             padding=self.settings.padding,
         )
+        self._shown_version = None
+        self._overview_error = ""
+        try:
+            self.scan = self._overview_provider(self.overview_request)
+        except Exception as e:
+            self.scan = None
+            self._overview_failed(e)
+            return
         self._scan_began = time.monotonic()
         self._worker.submit(self.scan)
         self._poll.start()
 
+    def _overview_failed(self, error: Exception) -> None:
+        self._overview_error = str(error) or type(error).__name__
+        self._poll.stop()
+        self._pictures = {}
+        self.update()
+        self.changed.emit()
+
     def _refresh(self) -> None:
-        """Show what the scan has found since the last look."""
-        scan = self.scan
-        if scan is None:
+        """Show what the current job has found since the last look."""
+        if self.scan is None:
             self._poll.stop()
             return
-        failed = self._worker is not None and self._worker.error
-        version, done = scan.version, scan.done
-        ready = scan.first_round_done or (
-            time.monotonic() - self._scan_began > _PATIENCE
+        if self._worker is not None and self._worker.error:
+            self._overview_failed(RuntimeError(self._worker.error))
+            return
+        status = self.scan.status()
+        ready = (
+            status.done
+            or status.ready
+            or time.monotonic() - self._scan_began > _PATIENCE
         )
-        if ready and self._shown != (scan, version):
+        if ready and self._shown_version != status.version:
             self._render()
-        if done or failed:
+        if status.done:
             self._poll.stop()
             self.changed.emit()
 
     def _render(self) -> None:
-        scan = self.scan
-        if scan is None:
+        scan, request = self.scan, self.overview_request
+        if scan is None or request is None or self._overview_error:
             return
-        version = scan.version
-        pictures = paint_pictures(
-            scan, scan.snapshots(), self.settings, self.low, self.high
-        )
-        if pictures:
+        status = scan.status()
+        try:
+            result = scan.result()
+            if result is None:
+                if status.done:
+                    raise ValueError("Completed overview has no result")
+                return
+            pictures = paint_pictures(
+                request, result, self.settings, self.low, self.high
+            )
+        except Exception as e:
+            self._overview_failed(e)
+            return
+        if pictures or status.done:
             self._pictures = pictures
-            self._shown = (scan, version)
+            self._shown_version = status.version
             self.update()
             self.changed.emit()
 
@@ -486,10 +528,10 @@ class SpectrogramView(QWidget):
             self._rescan()
         deadline = time.monotonic() + timeout
         while self.scan is not None and time.monotonic() < deadline:
-            if self.scan.done:
+            if self.scan.status().done:
                 self._refresh()
-                return True
-            if self._worker is None or self._worker.error:
+                return not self._overview_error
+            if self._worker is None or self._worker.error or self._overview_error:
                 break
             QApplication.processEvents()
             time.sleep(0.002)
@@ -499,24 +541,30 @@ class SpectrogramView(QWidget):
 
     def describe(self) -> str:
         """One line on what is shown and how good it is."""
-        sound, scan = self.sound, self.scan
-        if sound is None or scan is None:
+        if self._overview_error:
+            return f"⚠ {self._overview_error}"
+        sound, request = self.sound, self.overview_request
+        if sound is None or request is None or self.scan is None:
             return ""
         if self._worker is not None and self._worker.error:
             return f"⚠ {self._worker.error}"
         seconds = (self.stop - self.start) / sound.samplerate
-        per_pixel = seconds / scan.width
+        per_pixel = seconds / request.width
         if per_pixel >= 1:
             resolution = f"{per_pixel:.3g} s per pixel"
         else:
             resolution = f"{per_pixel * 1000:.3g} ms per pixel"
-        if scan.exact:
+        status = self.scan.status()
+        windows = status.windows_per_column
+        if not status.sampled:
             quality = "all of it read"
+        elif windows is None:
+            quality = "sampled"
         else:
-            share = 100 * scan.nwindows * scan.nfft / scan.span
+            span = (request.stop - request.start) / request.width
+            share = 100 * windows * request.nfft / span
             quality = (
-                f"sampled: {scan.nwindows} windows per pixel, "
-                f"{share:.2g} % of the sound"
+                f"sampled: {windows} windows per pixel, {share:.2g} % of the sound"
             )
         parts = [self.pointer] if self.pointer else []
         selection = self.selection
@@ -528,8 +576,8 @@ class SpectrogramView(QWidget):
                 text += f", {selection.low / 1000:.2f}–{selection.high / 1000:.2f} kHz"
             parts.append(text)
         parts += [f"{format_duration(seconds)} shown", resolution, quality]
-        if not scan.done:
-            parts.append(f"refining {100 * scan.snapshot().progress:.0f} %")
+        if not status.done:
+            parts.append(f"refining {100 * status.progress:.0f} %")
         return " · ".join(parts)
 
     # --- geometry --------------------------------------------------------
@@ -1512,7 +1560,10 @@ class SpectrogramView(QWidget):
     # --- events ----------------------------------------------------------
 
     def resizeEvent(self, event: QResizeEvent) -> None:
-        if self.scan is not None and self.scan.width != self._columns():
+        if (
+            self.overview_request is not None
+            and self.overview_request.width != self._columns()
+        ):
             self._resized.start()
 
     def wheelEvent(self, event: QWheelEvent) -> None:

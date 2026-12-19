@@ -53,6 +53,7 @@ from ._readers import Source, _Saver
 from ._render import _COLORMAPS, ViewSettings, _calibration
 from ._selection_info import SelectionInfo
 from ._view import SpectrogramView, _clock
+from .overview import OverviewProvider, progressive_overview
 
 
 class _TickMenu(QMenu):
@@ -123,6 +124,7 @@ class BrowserPanel(QStackedWidget):
         parent: QWidget | None = None,
         *,
         external_annotations: bool = False,
+        overview_provider: OverviewProvider = progressive_overview,
     ) -> None:
         super().__init__(parent)
         self._external_annotations = external_annotations
@@ -133,7 +135,7 @@ class BrowserPanel(QStackedWidget):
         self.title = ""
         self._store: QSettings | None = None
 
-        self.view = SpectrogramView()
+        self.view = SpectrogramView(overview_provider=overview_provider)
         if external_annotations:
             self.view.clicked.connect(self._activate_annotation)
         self.info = SelectionInfo()
