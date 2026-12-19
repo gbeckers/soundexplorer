@@ -91,7 +91,7 @@ def test_shows_a_file_from_beginning_to_end(window):
     assert brightest_row(view) == pytest.approx(3000 / 24000, abs=0.01)
     assert picture.amplitude == pytest.approx(0.49, abs=0.01)
     assert window.panel.status.text().startswith(
-        "0:00:02.000 shown · 1.78 ms per pixel · all of it read"
+        "0:00:02.000 shown · 1.78 ms per pixel · Full scan · finished"
     )
     assert not window.grab().isNull()
 
@@ -2112,5 +2112,115 @@ def test_invalid_overview_is_reported_and_next_view_recovers(app, wav):
         panel.view.set_view(12000, 48000)
         assert panel.view.finish()
         assert panel.view.level_at(20000, 3000, 0) == pytest.approx(-20)
+    finally:
+        panel.release()
+
+
+@pytest.mark.parametrize("kind", ["recording", "sequence"])
+def test_gap_and_intentional_silence_have_different_displays(app, make_wav, kind):
+    from sound import AudioFile, SegmentedSound
+    from soundexplorer._render import _COLORMAPS
+
+    a = AudioFile(make_wav("first.wav", np.ones(48000)))
+    b = AudioFile(make_wav("second.wav", np.ones(48000)))
+    with SegmentedSound([a, b], [0, 96000], kind=kind) as sound:
+        panel = BrowserPanel()
+        view = panel.view
+        try:
+            panel.show_sound(sound)
+            view.set_view(60000, 84000)
+            assert view.finish()
+            picture = view._picture
+            gap = _COLORMAPS[view.settings.colormap].gap
+            if kind == "recording":
+                assert picture.gap.all() and not picture.available.any()
+                assert np.all(picture.pixels == gap)
+                assert view.level_at(72000, 3000, 0) is None
+                assert view._wave_label(0) == ""
+            else:
+                assert not picture.gap.any() and picture.available.all()
+                assert np.all(
+                    picture.pixels == _COLORMAPS[view.settings.colormap].colors[0]
+                )
+                assert view.level_at(72000, 3000, 0) == pytest.approx(-200)
+        finally:
+            panel.release()
+
+
+def test_pointer_in_gap_within_a_populated_column(app, make_wav):
+    from sound import AudioFile, SegmentedSound
+
+    a = AudioFile(make_wav("first.wav", np.ones(48000)))
+    b = AudioFile(make_wav("second.wav", np.ones(48000)))
+    with SegmentedSound([a, b], [0, 48001]) as sound:
+        panel = BrowserPanel(overview_provider=_ConstantOverview)
+        try:
+            panel.show_sound(sound)
+            view = panel.view
+            assert view.finish()
+            assert view._picture.available.all()
+            assert view.level_at(47999, 3000, 0) == pytest.approx(-20)
+            assert view.level_at(48000, 3000, 0) is None
+            assert view.level_at(48001, 3000, 0) == pytest.approx(-20)
+        finally:
+            panel.release()
+
+
+def test_progress_and_level_guides_exclude_provisional_pixels(app, wav):
+    from soundexplorer._render import _NO_WINDOW, _PENDING
+    from soundexplorer.overview import OverviewStatus
+
+    class Preview(_ConstantOverview):
+        phase = 0
+
+        def run(self, stop):
+            return True
+
+        def status(self):
+            return OverviewStatus(
+                self.phase,
+                self.phase > 0,
+                self.phase == 2,
+                self.phase / 2,
+                sampled=self.request.start > 0,
+                windows_per_column=32,
+            )
+
+        def result(self):
+            if not self.phase:
+                return None
+            super().run(lambda: False)
+            self.picture.count[1:3] = 0
+            self.picture.visited[1] = False
+            return self.picture
+
+    panel = BrowserPanel(overview_provider=Preview)
+    view = panel.view
+    try:
+        assert panel.open(wav)
+        panel.guides.setChecked(True)
+        assert "Full scan · processing 0%" in view.describe()
+        view.scan.phase = 1
+        view._refresh()
+        assert "Full scan · processing 50%" in panel.status.text()
+        picture = view._picture
+        assert np.all(picture.pixels[:, 1] == _PENDING)
+        assert np.all(picture.pixels[:, 2] == _NO_WINDOW)
+        assert not picture.gap.any()
+        for column, reason in [(1, "not inspected"), (2, "no window")]:
+            x = view._plot_rect().left() + column + 0.5
+            assert view.level_at(view.frame_at(x), 3000, 0) is None
+            move_pointer(view, x, view._y_of(3000))
+            assert view._guides()[-1] == f"3.00 kHz · {reason}"
+        assert view.level_at(48000, 3000, 0) == pytest.approx(-20)
+        view.set_view(24000, 72000)
+        assert view.level_at(48000, 3000, 0) is None
+        assert (
+            "Sampled scan · up to 32 windows per pixel · processing 0%"
+            in view.describe()
+        )
+        view.scan.phase = 2
+        assert view.finish()
+        assert "Sampled scan · up to 32 windows per pixel · finished" in view.describe()
     finally:
         panel.release()

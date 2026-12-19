@@ -44,8 +44,8 @@ class Snapshot:
 
     ``mean`` and ``peak`` are power per frequency bin, scaled so that a
     full-scale sine gives 1. ``low`` and ``high`` bound the samples seen.
-    Columns with ``count == 0`` hold no data: they are not reached yet, or lie
-    in a gap of the recording if ``visited``.
+    Columns with ``count == 0`` hold no data: they are not reached yet, or
+    no valid window centre was found. Coverage is independent of sampling.
     """
 
     mean: np.ndarray  # (width, nbins)
@@ -248,6 +248,8 @@ class Scan:
         nfft = self.nfft
         channels = list(self.channels)
         frames = np.zeros((len(channels), len(starts), nfft), dtype=np.float32)
+        if not len(self._extent_starts):
+            return frames, np.zeros(len(starts), dtype=bool)
         centres = starts + nfft // 2
         extent = np.searchsorted(self._extent_starts, centres, side="right") - 1
         valid = (extent >= 0) & (centres < self._extent_stops[np.maximum(extent, 0)])

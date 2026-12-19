@@ -40,6 +40,10 @@ def _colormap(label: str, gap: int, *anchors: tuple[int, int, int]) -> _Colormap
     )
 
 
+# Reserved display colours outside the power scales.
+_PENDING = 0xFF485B72
+_NO_WINDOW = 0xFF397875
+
 # The first is the default. A gap must not look like any level.
 _COLORMAPS = {
     "magma": _colormap(
@@ -210,6 +214,8 @@ class _Picture:
     #: lowest bin first, and the columns in which nothing was recorded.
     level: np.ndarray
     gap: np.ndarray
+    available: np.ndarray
+    visited: np.ndarray
 
 
 def paint_pictures(
@@ -222,26 +228,17 @@ def paint_pictures(
     """A picture of each channel of the request, all to the same scale."""
     result.validate(request)
     snaps = result.channels
-    have = result.count > 0
-    if not have.any():
-        return {}
-    # A column that is not reached yet borrows from the nearest that is.
-    columns = np.arange(request.width)
-    filled = np.flatnonzero(have)
-    right = np.clip(np.searchsorted(filled, columns), 0, len(filled) - 1)
-    left = np.clip(right - 1, 0, len(filled) - 1)
-    nearest = np.where(
-        np.abs(filled[left] - columns) <= np.abs(filled[right] - columns),
-        filled[left],
-        filled[right],
-    )
-    source = np.where(result.visited, columns, nearest)
-    gap = ~have[source]
+    gap = request.gap_columns()
+    visited = np.asarray(result.visited, dtype=bool)
+    have = ~gap & visited & (result.count > 0)
+    missing = ~have & ~gap
 
+    powers = [s.peak if settings.statistic == "max" else s.mean for s in snaps]
     levels = []
-    for snap in snaps:
-        power = (snap.peak if settings.statistic == "max" else snap.mean)[source]
-        levels.append(10.0 * np.log10(np.maximum(power, 1e-20)))
+    for power in powers:
+        # Exclude placeholders from both the level scale and the readout.
+        level = 10.0 * np.log10(np.maximum(np.where(have[:, None], power, 0), 1e-20))
+        levels.append(level)
     # Channels are to one scale with those that measure the same: those
     # with the same reference by what they measured, the others by what
     # the recording can hold.
@@ -254,9 +251,15 @@ def paint_pictures(
     nyquist = request.sound.samplerate / 2
     first = min(int(low / nyquist * nbins), nbins - 1)
     last = max(math.ceil(high / nyquist * nbins), first + 1)
-    highest = [float(level[~gap, first:last].max()) for level in levels]
+    highest = [float(level[have, first:last].max(initial=-200.0)) for level in levels]
     largest = [
-        float(max(np.abs(snap.low).max(), np.abs(snap.high).max(), 1e-9))
+        float(
+            max(
+                np.abs(snap.low[have]).max(initial=0),
+                np.abs(snap.high[have]).max(initial=0),
+                1e-9,
+            )
+        )
         for snap in snaps
     ]
     bounds, amplitudes = {}, {}
@@ -284,7 +287,13 @@ def paint_pictures(
         index = (level - floor) * (255.0 / (ceiling - floor))
         index = np.clip(index, 0, 255).astype(np.uint8)
         pixels = colormap.colors[index]
+        # Following the view would otherwise map an entirely silent view
+        # to the highest colour because every bin has the same dB floor.
+        if settings.auto_levels:
+            pixels[powers[i] == 0] = colormap.colors[0]
         pixels[gap] = colormap.gap
+        pixels[missing & ~visited] = _PENDING
+        pixels[missing & visited] = _NO_WINDOW
         pixels = np.ascontiguousarray(pixels.T[::-1])  # highest bin first
         height, width = pixels.shape
         image = QImage(
@@ -295,10 +304,12 @@ def paint_pictures(
             pixels,
             request.start,
             request.stop,
-            snap.low[source],
-            snap.high[source],
+            np.where(have, snap.low, 0),
+            np.where(have, snap.high, 0),
             amplitude,
             level.astype(np.float32),
             gap,
+            have,
+            visited,
         )
     return pictures

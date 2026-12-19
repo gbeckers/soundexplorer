@@ -492,10 +492,12 @@ class SpectrogramView(QWidget):
             or status.ready
             or time.monotonic() - self._scan_began > _PATIENCE
         )
-        if ready and self._shown_version != status.version:
-            self._render()
         if status.done:
             self._poll.stop()
+        if ready and self._shown_version != status.version:
+            self._render()
+        else:
+            # Progress can change without a new picture.
             self.changed.emit()
 
     def _render(self) -> None:
@@ -508,6 +510,7 @@ class SpectrogramView(QWidget):
             if result is None:
                 if status.done:
                     raise ValueError("Completed overview has no result")
+                self.changed.emit()
                 return
             pictures = paint_pictures(
                 request, result, self.settings, self.low, self.high
@@ -515,11 +518,10 @@ class SpectrogramView(QWidget):
         except Exception as e:
             self._overview_failed(e)
             return
-        if pictures or status.done:
-            self._pictures = pictures
-            self._shown_version = status.version
-            self.update()
-            self.changed.emit()
+        self._pictures = pictures
+        self._shown_version = status.version
+        self.update()
+        self.changed.emit()
 
     def finish(self, timeout: float = 30.0) -> bool:
         """Wait until the view is as good as it gets; returns whether it is."""
@@ -556,16 +558,9 @@ class SpectrogramView(QWidget):
             resolution = f"{per_pixel * 1000:.3g} ms per pixel"
         status = self.scan.status()
         windows = status.windows_per_column
-        if not status.sampled:
-            quality = "all of it read"
-        elif windows is None:
-            quality = "sampled"
-        else:
-            span = (request.stop - request.start) / request.width
-            share = 100 * windows * request.nfft / span
-            quality = (
-                f"sampled: {windows} windows per pixel, {share:.2g} % of the sound"
-            )
+        quality = "Sampled scan" if status.sampled else "Full scan"
+        if status.sampled and windows is not None:
+            quality += f" · up to {windows} windows per pixel"
         parts = [self.pointer] if self.pointer else []
         selection = self.selection
         # Not what is already written at the selection itself.
@@ -576,8 +571,12 @@ class SpectrogramView(QWidget):
                 text += f", {selection.low / 1000:.2f}–{selection.high / 1000:.2f} kHz"
             parts.append(text)
         parts += [f"{format_duration(seconds)} shown", resolution, quality]
-        if not status.done:
-            parts.append(f"refining {100 * status.progress:.0f} %")
+        if status.done and self._shown_version == status.version:
+            parts.append("finished")
+        elif status.progress >= 1:
+            parts.append("finishing")
+        else:
+            parts.append(f"processing {int(100 * status.progress)}%")
         return " · ".join(parts)
 
     # --- geometry --------------------------------------------------------
@@ -1153,20 +1152,42 @@ class SpectrogramView(QWidget):
         Decibels relative to a sine as large as the recording can hold. It is
         the level of one pixel: of the frequency bin that ``frequency`` is
         in, as the mean or the highest, by the settings, of the windows read
-        for that pixel's time. ``None`` where the picture shows nothing.
+        for that pixel's time. Return None in a gap, for a column without
+        contributing windows, or while displaying an earlier view.
         """
+        return self._level_readout(frame, frequency, channel)[0]
+
+    def _level_readout(
+        self, frame: float, frequency: float, channel: int
+    ) -> tuple[float | None, str]:
+        """A display level or the reason the pointer has no level."""
         picture, sound = self._pictures.get(channel), self.sound
-        if picture is None or sound is None or picture.stop <= picture.start:
-            return None
+        request = self.overview_request
+        if (
+            sound is None
+            or request is None
+            or not request.start <= frame < request.stop
+        ):
+            return None, ""
+        if not request.covered_at(frame):
+            return None, "gap"
+        if self._overview_error:
+            return None, "unavailable"
+        if (
+            picture is None
+            or self._shown_version is None
+            or request.width != self._columns()
+        ):
+            return None, "updating"
         columns, nbins = picture.level.shape
         share = (frame - picture.start) / (picture.stop - picture.start)
         if not 0 <= share <= 1 or not 0 <= frequency <= sound.samplerate / 2:
-            return None
+            return None, ""
         column = min(int(share * columns), columns - 1)
-        if picture.gap[column]:
-            return None
+        if not picture.available[column]:
+            return None, "no window" if picture.visited[column] else "not inspected"
         row = round(frequency / (sound.samplerate / 2) * (nbins - 1))
-        return float(picture.level[column, row])
+        return float(picture.level[column, row]), ""
 
     def calibration(self, channel: int) -> _Calibration | None:
         """What a channel says its samples stand for; see :class:`_Calibration`."""
@@ -1187,12 +1208,14 @@ class SpectrogramView(QWidget):
         frequency = self._frequency_at(y, lane)
         text = f"{frequency / 1000:.2f} kHz"
         channel = self.channels[lane]
-        level = self.level_at(self.frame_at(x), frequency, channel)
+        level, reason = self._level_readout(self.frame_at(x), frequency, channel)
         calibration = self.calibration(channel)
         if level is not None and calibration is not None:
             text += f" · {level + calibration.offset:.1f} dB re {calibration.reference}"
         elif level is not None:
             text += f" · {level:.1f} dB"
+        elif reason:
+            text += f" · {reason}"
         metrics = self.fontMetrics()
         width = metrics.horizontalAdvance(text) + 10
         height = metrics.height() + 4
@@ -1272,15 +1295,25 @@ class SpectrogramView(QWidget):
         middle, half = wave.center().y(), wave.height() / 2 - 2
         highs = middle - picture.high / picture.amplitude * half
         lows = middle - picture.low / picture.amplitude * half
-        outline = [QPointF(x, y) for x, y in zip(xs, highs, strict=True)]
-        outline += [QPointF(x, y) for x, y in zip(xs[::-1], lows[::-1], strict=True)]
         color = self.palette().text().color()
         painter.save()
         painter.setClipRect(wave)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(color)
         painter.setBrush(color)
-        painter.drawPolygon(QPolygonF(outline))
+        # Break the trace wherever the column has no waveform data.
+        boundaries = np.flatnonzero(
+            np.diff(picture.available, prepend=False, append=False)
+        )
+        for start, stop in boundaries.reshape(-1, 2):
+            if stop == start + 1:
+                painter.drawLine(
+                    QPointF(xs[start], highs[start]), QPointF(xs[start], lows[start])
+                )
+                continue
+            outline = [QPointF(xs[i], highs[i]) for i in range(start, stop)]
+            outline += [QPointF(xs[i], lows[i]) for i in range(stop - 1, start - 1, -1)]
+            painter.drawPolygon(QPolygonF(outline))
         painter.restore()
         if not label:
             return
@@ -1318,7 +1351,7 @@ class SpectrogramView(QWidget):
         for a channel that says what it measured, as that.
         """
         picture = picture or self._pictures.get(channel)
-        if picture is None:
+        if picture is None or not picture.available.any():
             return ""
         calibration = self.calibration(channel)
         if calibration is None:

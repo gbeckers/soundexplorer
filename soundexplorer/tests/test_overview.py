@@ -66,3 +66,36 @@ def test_recorded_audio_can_be_missed_even_when_sampling_finishes(make_wav):
         assert request.coverage[0] == Extent(0, 8)
         result = job.result()
         assert result.visited[0] and result.count[0] == 0
+
+
+def test_gap_columns_use_half_open_edges_and_any_coverage(make_wav):
+    a = AudioFile(make_wav("first.wav", np.ones(10)))
+    b = AudioFile(make_wav("last.wav", np.ones(10)))
+    with SegmentedSound([a, b], [0, 30], fill=0) as sound:
+        request = OverviewRequest(sound, 0, 40, 4)
+        assert request.gap_columns().tolist() == [False, True, True, False]
+        assert request.covered_at(9.99)
+        assert not request.covered_at(10)
+        assert request.covered_at(30)
+        assert not request.covered_at(40)
+        # Both outside columns contain just half a frame of defined audio.
+        narrow = OverviewRequest(sound, 9.5, 30.5, 3)
+        assert narrow.gap_columns().tolist() == [False, True, False]
+
+
+def test_empty_coverage_never_reads_or_invents_samples():
+    from sound import Sound
+
+    class Missing(Sound):
+        def _read(self, start, stop, channels):
+            pytest.fail("read inside a gap")
+
+    with Missing(
+        samplerate=48000, nframes=4800, nchannels=1, dtype="float32", coverage=[]
+    ) as sound:
+        request = OverviewRequest(sound, 0, 4800, 10)
+        assert request.gap_columns().all()
+        assert not request.covered_at(123)
+        job = progressive_overview(request)
+        assert job.run(lambda: False)
+        assert not job.result().count.any()
