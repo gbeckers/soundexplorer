@@ -559,6 +559,10 @@ class SpectrogramView(QWidget):
         status = self.scan.status()
         windows = status.windows_per_column
         quality = "Sampled scan" if status.sampled else "Full scan"
+        if status.hop_frames is not None:
+            quality = f"Complete overview · hop {status.hop_frames} frames"
+        if status.missed_extents:
+            quality += f" · visible extents without a window: {status.missed_extents}"
         if status.sampled and windows is not None:
             quality += f" · up to {windows} windows per pixel"
         parts = [self.pointer] if self.pointer else []
@@ -1303,7 +1307,7 @@ class SpectrogramView(QWidget):
         painter.setBrush(color)
         # Break the trace wherever the column has no waveform data.
         boundaries = np.flatnonzero(
-            np.diff(picture.available, prepend=False, append=False)
+            np.diff(picture.waveform_available, prepend=False, append=False)
         )
         for start, stop in boundaries.reshape(-1, 2):
             if stop == start + 1:
@@ -1351,7 +1355,7 @@ class SpectrogramView(QWidget):
         for a channel that says what it measured, as that.
         """
         picture = picture or self._pictures.get(channel)
-        if picture is None or not picture.available.any():
+        if picture is None or not picture.waveform_available.any():
             return ""
         calibration = self.calibration(channel)
         if calibration is None:

@@ -172,6 +172,41 @@ frequency range. The browser requests new data when the time range, width,
 channels, FFT window length or padding changes. It can reuse the same data
 for changes in frequency zoom, colour scale or mean versus maximum power.
 
+### Scanning the complete spectrogram grid
+
+To include brief events that a sampled scan could skip, supply
+`complete_overview`. This requires a version of `sound` that provides
+`Spectrogram`. The default browser also works with `sound` 0.2.0.
+
+```python
+from soundexplorer.browser import BrowserPanel
+from soundexplorer.overview import complete_overview
+
+panel = BrowserPanel(overview_provider=complete_overview)
+```
+
+The provider uses a periodic Hann window of `request.nfft` frames, a
+quarter-window hop rounded to whole frames and the requested FFT padding.
+It leaves the mean in place. The grid stays anchored to the Sound as you
+pan. Each column includes all valid centres from its left edge up to but
+excluding its right edge. Windows may extend beyond the view. At recording
+boundaries and gaps, the transform uses zero extension within each window
+without borrowing samples across the gap. Intentional silence in a sequence
+counts as audio.
+
+For each bin the provider computes the mean and maximum of linear power
+before conversion to decibels. The pointer reports the column statistic.
+At high zoom, columns between centres show “no window” and have no spectral
+level. A short stretch of audio can fall entirely between centres.
+`status.missed_extents` counts visible stretches with no centre, even when
+another stretch contributes to the same column.
+
+The waveform includes every defined sample at an integer frame position
+in the column, independently of spectral coverage. This requires a separate
+audio read per block. The scan progresses from left to right, skips gaps
+and keeps only block data and display summaries in memory. Long recordings
+can take considerable time to scan again after a pan or zoom.
+
 ### Implementing a provider
 
 1. The browser calls the provider on the GUI thread. Return a fresh job
@@ -205,3 +240,5 @@ different native grid must account for that difference explicitly.
   `result.count` gives the number of contributing windows. A visited column
   with zero contributions can still contain a short stretch of recorded
   audio. Use recording coverage to identify gaps.
+- When supplied, `result.sample_count` gives the number of waveform samples
+  per column. Otherwise the browser uses window availability for both plots.

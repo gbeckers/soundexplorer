@@ -2224,3 +2224,27 @@ def test_progress_and_level_guides_exclude_provisional_pixels(app, wav):
         assert "Sampled scan · up to 32 windows per pixel · finished" in view.describe()
     finally:
         panel.release()
+
+
+def test_complete_overview_waveform_without_spectral_centre(app, wav):
+    import sound
+    from soundexplorer.overview import complete_overview
+
+    if not hasattr(sound, "Spectrogram"):
+        pytest.skip("requires sound with Spectrogram")
+    panel = BrowserPanel(overview_provider=complete_overview)
+    try:
+        assert panel.open(wav)
+        view = panel.view
+        view.set_view(0, 4800)
+        assert view.finish()
+        assert "Complete overview" in view.describe()
+        picture = view._picture
+        only_wave = picture.waveform_available & ~picture.available
+        assert only_wave.any()
+        assert picture.high[only_wave].max() == 16000 / 32768
+        request = view.overview_request
+        i = np.flatnonzero(only_wave)[0]
+        assert view.level_at(request.edges[i : i + 2].mean(), 3000, 0) is None
+    finally:
+        panel.release()

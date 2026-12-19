@@ -215,6 +215,7 @@ class _Picture:
     level: np.ndarray
     gap: np.ndarray
     available: np.ndarray
+    waveform_available: np.ndarray
     visited: np.ndarray
 
 
@@ -231,6 +232,11 @@ def paint_pictures(
     gap = request.gap_columns()
     visited = np.asarray(result.visited, dtype=bool)
     have = ~gap & visited & (result.count > 0)
+    waveform = (
+        have
+        if result.sample_count is None
+        else ~gap & visited & (result.sample_count > 0)
+    )
     missing = ~have & ~gap
 
     powers = [s.peak if settings.statistic == "max" else s.mean for s in snaps]
@@ -255,8 +261,8 @@ def paint_pictures(
     largest = [
         float(
             max(
-                np.abs(snap.low[have]).max(initial=0),
-                np.abs(snap.high[have]).max(initial=0),
+                np.abs(snap.low[waveform]).max(initial=0),
+                np.abs(snap.high[waveform]).max(initial=0),
                 1e-9,
             )
         )
@@ -304,12 +310,13 @@ def paint_pictures(
             pixels,
             request.start,
             request.stop,
-            np.where(have, snap.low, 0),
-            np.where(have, snap.high, 0),
+            np.where(waveform, snap.low, 0),
+            np.where(waveform, snap.high, 0),
             amplitude,
             level.astype(np.float32),
             gap,
             have,
+            waveform,
             visited,
         )
     return pictures

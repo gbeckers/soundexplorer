@@ -25,6 +25,7 @@ __all__ = [
     "OverviewRequest",
     "OverviewResult",
     "OverviewStatus",
+    "complete_overview",
     "progressive_overview",
 ]
 
@@ -107,6 +108,9 @@ class OverviewStatus:
     progress: float
     sampled: bool
     windows_per_column: int | None = None
+    hop_frames: int | None = None
+    #: Visible portions of defined extents with no spectral centre.
+    missed_extents: int = 0
 
 
 @dataclass(frozen=True, eq=False)
@@ -115,7 +119,7 @@ class ChannelOverview:
 
     A unit-amplitude bin-centred sinusoid at an interior bin gives unit peak
     power. Low and high are one normalized sample minimum and maximum per
-    column. Values in columns without contributing windows are ignored.
+    column. Use the result counts to identify populated columns.
     """
 
     mean: np.ndarray
@@ -137,6 +141,8 @@ class OverviewResult:
     channels: tuple[ChannelOverview, ...]
     count: np.ndarray
     visited: np.ndarray
+    #: Independent waveform counts. When omitted, use window availability.
+    sample_count: np.ndarray | None = None
 
     def validate(self, request: OverviewRequest) -> None:
         """Check layout without traversing the spectral data."""
@@ -146,6 +152,8 @@ class OverviewResult:
             raise ValueError("Overview channel count does not match request")
         if self.count.shape != column or self.visited.shape != column:
             raise ValueError("Overview column counts or flags do not match request")
+        if self.sample_count is not None and self.sample_count.shape != column:
+            raise ValueError("Overview sample counts do not match request")
         for channel in self.channels:
             if channel.mean.shape != spectrum or channel.peak.shape != spectrum:
                 raise ValueError("Overview spectrum does not match request")
@@ -204,3 +212,14 @@ def progressive_overview(request: OverviewRequest) -> OverviewJob:
         nfft=request.nfft,
         padding=request.padding,
     )
+
+
+def complete_overview(request: OverviewRequest) -> OverviewJob:
+    """Scan every defined sample and every valid fixed-grid spectral centre.
+
+    Requires a version of sound providing Spectrogram. The window length
+    is request.nfft (at least four frames), with the default quarter-window hop.
+    """
+    from ._complete import CompleteJob
+
+    return CompleteJob(request)

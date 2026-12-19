@@ -102,4 +102,6 @@ for the threading and cancellation rules.
 .. autoclass:: soundexplorer.overview.ChannelOverview
 
 .. autofunction:: soundexplorer.overview.progressive_overview
+
+.. autofunction:: soundexplorer.overview.complete_overview
 ```
