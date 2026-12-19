@@ -43,6 +43,7 @@ from .overview import (
     OverviewJob,
     OverviewProvider,
     OverviewRequest,
+    complete_overview,
     progressive_overview,
 )
 
@@ -127,7 +128,7 @@ class SpectrogramView(QWidget):
         self,
         parent: QWidget | None = None,
         *,
-        overview_provider: OverviewProvider = progressive_overview,
+        overview_provider: OverviewProvider | None = None,
     ) -> None:
         super().__init__(parent)
         self.sound: Sound | None = None
@@ -434,7 +435,13 @@ class SpectrogramView(QWidget):
         """Make the picture as ``settings`` say, reading again only if needed."""
         played = self.played
         old, self.settings = self.settings, settings
-        if (settings.nfft, settings.padding) != (old.nfft, old.padding):
+        changed_provider = (
+            self._overview_provider is None and settings.overview != old.overview
+        )
+        if changed_provider or (settings.nfft, settings.padding) != (
+            old.nfft,
+            old.padding,
+        ):
             self._rescan()
         elif any(getattr(settings, n) != getattr(old, n) for n in _COLOURING):
             self._render()
@@ -462,7 +469,14 @@ class SpectrogramView(QWidget):
         self._shown_version = None
         self._overview_error = ""
         try:
-            self.scan = self._overview_provider(self.overview_request)
+            provider = self._overview_provider
+            if provider is None:
+                provider = (
+                    complete_overview
+                    if self.settings.overview == "complete"
+                    else progressive_overview
+                )
+            self.scan = provider(self.overview_request)
         except Exception as e:
             self.scan = None
             self._overview_failed(e)
@@ -513,7 +527,7 @@ class SpectrogramView(QWidget):
                 self.changed.emit()
                 return
             pictures = paint_pictures(
-                request, result, self.settings, self.low, self.high
+                request, result, self.settings, self.low, self.high, status.hop_frames
             )
         except Exception as e:
             self._overview_failed(e)
@@ -1189,6 +1203,13 @@ class SpectrogramView(QWidget):
             return None, ""
         column = min(int(share * columns), columns - 1)
         if not picture.available[column]:
+            if picture.drawn_centres is not None and np.isfinite(
+                picture.drawn_centres[column]
+            ):
+                return (
+                    None,
+                    f"no window · showing centre at frame {picture.drawn_centres[column]:.1f}",
+                )
             return None, "no window" if picture.visited[column] else "not inspected"
         row = round(frequency / (sound.samplerate / 2) * (nbins - 1))
         return float(picture.level[column, row]), ""

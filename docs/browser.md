@@ -80,14 +80,21 @@ From top to bottom:
 
 ### How the picture is made
 
-The browser draws a coarse picture first and refines it while you leave
-the view in place. The status line distinguishes the scan method from its
-progress.
+Choose **Settings ▸ Spectrogram ▸ Overview** (Ctrl+,) to change how the
+browser scans a recording. **Progressive** is the default. It draws a coarse
+picture first and refines it while you leave the view in place. **Complete**
+works from left to right. The status line shows the method and progress.
 
 - **Sampled scan · up to 32 windows per pixel** means the browser inspects
   a sample of the audio. Short sounds can fall between windows. Zoom in
   before deciding that a sound is absent.
-- **Full scan** uses closely spaced windows across the visible interval.
+- **Full scan** appears when Progressive uses closely spaced windows
+  across the visible interval.
+- **Complete overview** uses every valid window on a grid anchored to the
+  start of the Sound. The status line gives the spacing between centres
+  (the hop) in frames. The oscillogram includes every defined sample.
+  A short stretch of audio between gaps can fall entirely between centres.
+  The status line counts such stretches in the view.
 - **Processing 40%** refers to the work planned for this view. **Finished**
   means the final picture is on screen. A finished sampled scan can still
   miss sounds.
@@ -99,7 +106,14 @@ The spectrogram reserves three colours outside its level scale. With
 | --- | --- |
 | **gap** | No recorded audio anywhere in the column. The gap colour depends on the colormap. |
 | **not inspected** | Blue-grey. The scan has yet to visit this column. |
-| **no window** | Teal. The column contains some audio, but no window has contributed data yet. Zoom in if this persists. |
+| **no window** | Teal. The column contains audio but has no contributing window. |
+| **no window · showing centre at frame …** | At high zoom, the colour comes from the indicated nearby spectrum. |
+
+In Complete mode, zooming in can separate consecutive spectral centres by
+many pixels. The browser draws each spectrum up to half a hop on either
+side, stopping at gaps. Only the column containing its centre reports a
+level. A view containing no centre shows no spectrum. Zoom out or choose a
+shorter window to see more centres.
 
 The oscillogram breaks where no waveform data are available. Intentional
 silence in a playback sequence has defined samples and is drawn as audio.
@@ -461,6 +475,11 @@ are kept between sessions. Each has a tooltip.
 
 **Spectrogram**
 
+- **Overview** controls the display scan. Use **Progressive** for quick
+  browsing. Try **Complete** with **Maximum** to look for brief sounds.
+  Large views can take time to rescan after panning or zooming. Changing
+  this setting leaves selection measurements and playback unchanged.
+  Complete requires a version of `sound` with `Spectrogram` support.
 - **Window**: samples in each window that a spectrum is taken of (256 to
   4096). More shows frequency more finely and time less finely.
 - **Zero padding**: draws the spectrum more smoothly along frequency. It does

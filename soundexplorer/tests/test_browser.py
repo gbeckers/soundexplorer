@@ -2248,3 +2248,111 @@ def test_complete_overview_waveform_without_spectral_centre(app, wav):
         assert view.level_at(request.edges[i : i + 2].mean(), 3000, 0) is None
     finally:
         panel.release()
+
+
+def test_overview_switch_and_restore(app, wav, tmp_path):
+    import sound
+
+    if not hasattr(sound, "Spectrogram"):
+        pytest.skip("requires sound with Spectrogram")
+    store = QSettings(str(tmp_path / "overview.ini"), QSettings.Format.IniFormat)
+    panel = BrowserPanel()
+    try:
+        panel.restore(store)
+        assert panel.open(wav)
+        view = panel.view
+        assert view.finish()
+        assert panel.overview.currentData() == "progressive"
+        view.select(24000, 72000, 2000, 4000)
+        selection = view.selection
+        panel.overview.setCurrentText("Complete")
+        assert view.finish()
+        assert view.settings.overview == "complete"
+        assert view.selection == selection
+        assert view.scan.status().hop_frames == 256
+        assert view.scan.result().count.sum() == 375
+        job = view.scan
+        panel.statistic.setCurrentText("Maximum")
+        assert view.scan is job
+        panel.nfft.setCurrentIndex(0)
+        assert view.finish()
+        assert view.scan.status().hop_frames == 64
+    finally:
+        panel.release()
+
+    restored = BrowserPanel()
+    try:
+        restored.restore(store)
+        assert restored.overview.currentText() == "Complete"
+        assert restored.open(wav)
+        assert restored.view.finish()
+        assert restored.view.scan.status().hop_frames == 64
+        restored.overview.setCurrentText("Progressive")
+        assert restored.view.finish()
+        assert restored.view.scan.status().hop_frames is None
+        assert store.value("overview") == "progressive"
+    finally:
+        restored.release()
+
+
+def test_overview_preference_respects_host_and_older_sound(
+    app, wav, tmp_path, monkeypatch
+):
+    import sound
+
+    store = QSettings(str(tmp_path / "overview.ini"), QSettings.Format.IniFormat)
+    store.setValue("overview", "complete")
+    host = BrowserPanel(overview_provider=_ConstantOverview)
+    try:
+        host.restore(store)
+        assert host.overview.isHidden()
+        assert host.open(wav) and host.view.finish()
+        assert isinstance(host.view.scan, _ConstantOverview)
+        host.db_range.setValue(45)
+        assert store.value("overview") == "complete"
+    finally:
+        host.release()
+
+    monkeypatch.delattr(sound, "Spectrogram", raising=False)
+    panel = BrowserPanel()
+    try:
+        panel.restore(store)
+        assert not panel.overview.isEnabled()
+        assert panel.view.settings.overview == "progressive"
+        assert panel.open(wav) and panel.view.finish()
+        panel.db_range.setValue(60)
+        assert store.value("overview") == "complete"
+    finally:
+        panel.release()
+
+
+def test_complete_draws_cells_only_within_the_same_extent(app, make_wav):
+    import sound
+    from sound import AudioFile, SegmentedSound
+
+    if not hasattr(sound, "Spectrogram"):
+        pytest.skip("requires sound with Spectrogram")
+    a = AudioFile(make_wav("a.wav", np.full(64, 8000)))
+    b = AudioFile(make_wav("b.wav", np.zeros(4000)))
+    with SegmentedSound([a, b], [0, 80]) as src:
+        panel = BrowserPanel()
+        try:
+            panel.overview.setCurrentText("Complete")
+            panel.show_sound(src)
+            view = panel.view
+            assert view.finish()
+            pic = view._picture
+            edges = view.overview_request.edges
+            mid = (edges[1:] + edges[:-1]) / 2
+            i = np.argmin(abs(mid - 40))
+            assert pic.drawn_centres[i] == 0
+            assert not pic.available[i]
+            np.testing.assert_array_equal(pic.pixels[:, i], pic.pixels[:, 0])
+            assert view.level_at(mid[i], 0, 0) is None
+            assert "centre at frame 0" in view._level_readout(mid[i], 0, 0)[1]
+            assert view.level_at(0, 0, 0) is not None
+            assert view._level_readout(70, 0, 0)[1] == "gap"
+            assert np.isnan(pic.drawn_centres[np.argmin(abs(mid - 100))])
+            assert view._level_readout(100, 0, 0)[1] == "no window"
+        finally:
+            panel.release()

@@ -150,6 +150,10 @@ dropdown to zoom to it. This example discards its marks on close.
 Pass an `overview_provider` to `BrowserPanel` or `SpectrogramView` to change
 how the display gets its data. By default the browser starts a progressive
 scan for each view. It samples long intervals and keeps no disk cache.
+The Overview control lets users switch to a complete scan. Supplying an
+explicit provider hides this control and takes precedence over saved
+preferences. A standalone `SpectrogramView` also accepts
+`ViewSettings(overview="complete")` through its `apply` method.
 Selection measurements, playback and audio export still read the Sound
 independently, even when a host supplies the display.
 
@@ -196,8 +200,10 @@ counts as audio.
 
 For each bin the provider computes the mean and maximum of linear power
 before conversion to decibels. The pointer reports the column statistic.
-At high zoom, columns between centres show “no window” and have no spectral
-level. A short stretch of audio can fall entirely between centres.
+At high zoom the browser extends each spectrum visually by up to half a
+hop within the same contiguous extent. Columns between centres retain
+zero contributions and have no spectral level. The pointer guide identifies
+the centre used for the colour. A short stretch of audio can fall entirely between centres.
 `status.missed_extents` counts visible stretches with no centre, even when
 another stretch contributes to the same column.
 

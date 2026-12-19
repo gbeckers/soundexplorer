@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+import sound
 from sound import (
     Annotation,
     AnnotationFile,
@@ -53,7 +54,7 @@ from ._readers import Source, _Saver
 from ._render import _COLORMAPS, ViewSettings, _calibration
 from ._selection_info import SelectionInfo
 from ._view import SpectrogramView, _clock
-from .overview import OverviewProvider, progressive_overview
+from .overview import OverviewProvider
 
 
 class _TickMenu(QMenu):
@@ -124,7 +125,7 @@ class BrowserPanel(QStackedWidget):
         parent: QWidget | None = None,
         *,
         external_annotations: bool = False,
-        overview_provider: OverviewProvider = progressive_overview,
+        overview_provider: OverviewProvider | None = None,
     ) -> None:
         super().__init__(parent)
         self._external_annotations = external_annotations
@@ -135,6 +136,7 @@ class BrowserPanel(QStackedWidget):
         self.title = ""
         self._store: QSettings | None = None
 
+        self._host_overview = overview_provider is not None
         self.view = SpectrogramView(overview_provider=overview_provider)
         if external_annotations:
             self.view.clicked.connect(self._activate_annotation)
@@ -939,6 +941,19 @@ class BrowserPanel(QStackedWidget):
 
     def _build_settings(self) -> QWidget:
         """The panel of settings: one box of widgets for each kind of setting."""
+        self.overview = QComboBox()
+        self.overview.addItem("Progressive", "progressive")
+        if hasattr(sound, "Spectrogram"):
+            self.overview.addItem("Complete", "complete")
+            self.overview.setToolTip(
+                "Progressive samples long views for fast browsing. Complete reads "
+                "every sample and every fixed-grid spectrum. This can take time."
+            )
+        else:
+            self.overview.setEnabled(False)
+            self.overview.setToolTip(
+                "Complete overviews require a version of sound with Spectrogram support."
+            )
         self.nfft = QComboBox()
         for n in (256, 512, 1024, 2048, 4096):
             self.nfft.addItem(str(n), n)
@@ -1099,6 +1114,7 @@ class BrowserPanel(QStackedWidget):
             (
                 "Spectrogram",
                 (
+                    ("Overview", self.overview),
                     ("Window", self.nfft),
                     ("Zero padding", self.padding),
                     ("Show", self.statistic),
@@ -1145,12 +1161,18 @@ class BrowserPanel(QStackedWidget):
                     form.addRow(widget)
                 else:
                     form.addRow(label, widget)
+            if title == "Spectrogram" and self._host_overview:
+                form.setRowVisible(self.overview, False)
             boxes.addWidget(box)
         boxes.addStretch(1)
         self._settings_boxes = boxes  # tools add theirs: see add_settings
         self._settings_inside = inside
         width = inside.sizeHint().width()  # with every row there is
 
+        # A host or an older sound installation can share a settings store
+        # with a browser that offers both modes. Keep its preference intact.
+        if self._host_overview or not self.overview.isEnabled():
+            del self._widgets["overview"]
         self._show(self.view.settings)
         for widget in self._widgets.values():
             if isinstance(widget, QComboBox):

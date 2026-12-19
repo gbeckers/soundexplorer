@@ -148,6 +148,8 @@ class ViewSettings:
     play_filtered: bool = True
     #: Whether two of the channels shown are played, left and right.
     play_stereo: bool = False
+    #: Built-in overview mode. An explicitly supplied provider takes precedence.
+    overview: str = "progressive"
 
 
 # The settings that change the colours of a picture, but not what is read.
@@ -216,7 +218,34 @@ class _Picture:
     gap: np.ndarray
     available: np.ndarray
     waveform_available: np.ndarray
+    drawn_centres: np.ndarray | None
     visited: np.ndarray
+
+
+def _spectrum_cells(
+    request: OverviewRequest, hop: int, have: np.ndarray, visited: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Map empty pixels to fixed-grid spectra for drawing only.
+
+    At this zoom there is at most one centre per column. Assign pixel
+    midpoints to the nearest centre, breaking ties towards the later one.
+    Stop at view boundaries, gaps and the uninspected part of a preview.
+    """
+    edges = request.edges
+    midpoints = (edges[:-1] + edges[1:]) / 2
+    phase = (request.nfft % 2) * 0.5
+    centres = np.floor((midpoints - phase) / hop + 0.5) * hop + phase
+    source = np.searchsorted(edges, centres, side="right") - 1
+    inside = (source >= 0) & (source < request.width)
+    source = source.clip(0, request.width - 1)
+    draw = inside & visited & ~have & have[source]
+    # Both positions must lie in the same contiguous extent.
+    starts = [e.start for e in request.coverage]
+    ends = [e.stop for e in request.coverage]
+    begun = np.searchsorted(starts, np.minimum(midpoints, centres), side="right")
+    ended = np.searchsorted(ends, np.maximum(midpoints, centres), side="right")
+    draw &= begun > ended
+    return source, np.where(draw, centres, np.nan)
 
 
 def paint_pictures(
@@ -225,6 +254,7 @@ def paint_pictures(
     settings: ViewSettings,
     low: float,
     high: float,
+    hop_frames: int | None = None,
 ) -> dict[int, _Picture]:
     """A picture of each channel of the request, all to the same scale."""
     result.validate(request)
@@ -238,6 +268,9 @@ def paint_pictures(
         else ~gap & visited & (result.sample_count > 0)
     )
     missing = ~have & ~gap
+    drawn_centres = None
+    if hop_frames and request.stop - request.start < hop_frames * request.width:
+        source, drawn_centres = _spectrum_cells(request, hop_frames, have, visited)
 
     powers = [s.peak if settings.statistic == "max" else s.mean for s in snaps]
     levels = []
@@ -300,6 +333,9 @@ def paint_pictures(
         pixels[gap] = colormap.gap
         pixels[missing & ~visited] = _PENDING
         pixels[missing & visited] = _NO_WINDOW
+        if drawn_centres is not None:
+            draw = np.isfinite(drawn_centres)
+            pixels[draw] = pixels[source[draw]]
         pixels = np.ascontiguousarray(pixels.T[::-1])  # highest bin first
         height, width = pixels.shape
         image = QImage(
@@ -317,6 +353,7 @@ def paint_pictures(
             gap,
             have,
             waveform,
+            drawn_centres,
             visited,
         )
     return pictures
