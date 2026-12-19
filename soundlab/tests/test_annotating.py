@@ -1496,7 +1496,7 @@ def test_review_split_at_pointer(window, monkeypatch, app):
     monkeypatch.setattr(QCursor, "pos", lambda: view.mapToGlobal(pos))
     key(view, Qt.Key.Key_K, CONTROL)
     left, right = [a for a in panel.annotations if a.parent == song.id]
-    assert left.stop == right.start == round(view._frame_at(pos.x()))
+    assert left.stop == right.start == round(view.frame_at(pos.x()))
     assert not view.preview
     window.tools.annotator.choose(panel.annotations.index(left))
     key(view, Qt.Key.Key_BracketRight, CONTROL)
@@ -1532,8 +1532,8 @@ def test_review_exact_manual_drag_bypasses_analysis(window, monkeypatch):
         original == song and child.parent == song.id and child.channel == song.channel
     )
     assert (child.start, child.stop) == (
-        math.floor(view._frame_at(start.x())),
-        math.ceil(view._frame_at(stop.x())),
+        math.floor(view.frame_at(start.x())),
+        math.ceil(view.frame_at(stop.x())),
     )
     assert (child.low, child.high) == (song.low, song.high)
     assert (

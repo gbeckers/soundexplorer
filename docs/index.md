@@ -56,6 +56,7 @@ boundaries
 :caption: Reference
 :maxdepth: 2
 
+embedding
 api
 vocalization-workflow
 annotation-proposal

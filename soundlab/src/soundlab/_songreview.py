@@ -303,7 +303,7 @@ class SongReview(QObject):
         if index is None:
             self.editor._say("Point inside a saved syllable to split it")
             return
-        self.correct(self.panel.annotations[index], 0, round(view._frame_at(pos.x())))
+        self.correct(self.panel.annotations[index], 0, round(view.frame_at(pos.x())))
 
     def merge_selected(self, direction: int) -> None:
         if self.editor.chosen is None:

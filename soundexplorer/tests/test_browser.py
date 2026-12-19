@@ -16,17 +16,23 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, Qt
 from PySide6.QtGui import QImage, QPainter, QWheelEvent
 from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMessageBox, QTreeWidgetItemIterator
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QDialog,
+    QFileDialog,
+    QMessageBox,
+    QTreeWidgetItemIterator,
+)
 
 from sound import open_sound
+from soundexplorer._navigation import _MIN_SPAN
+from soundexplorer._view import _clock, _duration, _round_duration
 from soundexplorer.browser import (
-    _MIN_SPAN,
+    BrowserPanel,
     BrowserWindow,
     Selection,
     ViewSettings,
-    _clock,
-    _duration,
-    _round_duration,
     colormap_colors,
     take_options,
 )
@@ -829,6 +835,73 @@ class _CountsClosing:
         self._close()
 
 
+def test_embedded_panel_switches_ownership_and_can_be_released_twice(app, wav):
+    panel = BrowserPanel("Choose a recording")
+    with open_sound(wav) as borrowed:
+        caller = _CountsClosing(borrowed)
+        try:
+            assert panel.open(wav)
+            owned = _CountsClosing(panel.sound)
+            panel.view.select(1000, 2000)
+            panel.show_sound(borrowed, "Example")
+            assert owned.closed == 1
+            assert panel.title == "Example" and panel.view.selection is None
+            assert not panel.reload()
+            panel.view.select(2000, 3000)
+            panel.release()
+            panel.release()
+            assert panel.sound is panel.source is panel.path is None
+            assert panel.view.sound is panel.view.selection is None
+            assert panel.message.text() == "Choose a recording"
+            assert caller.closed == 0
+            assert borrowed.read_frames(0, 10).shape[0] == 10
+            assert panel.open(wav)
+        finally:
+            panel.release()
+
+
+def test_failed_switch_clears_document_and_allows_retry(window, wav):
+    panel = window.panel
+    panel.view.select(1000, 2000)
+    assert panel.annotate("first")
+    panel.view.set_highlighted(0)
+    panel.view.annotation_focus = panel.annotations[0].id
+    original = panel.annotations_file.read_bytes()
+    attempted = wav.with_name("second.wav")
+    changes = []
+    panel.changed.connect(
+        lambda: changes.append(
+            (
+                panel.sound,
+                panel.source,
+                panel.annotations_file,
+                tuple(panel.annotations),
+                panel.undo_action.isEnabled(),
+            )
+        )
+    )
+    assert not panel.open(attempted)
+    assert changes == [(None, None, None, (), False)]
+    assert panel.annotation_document.source is None
+    assert panel.view.annotations == ()
+    assert panel.view.highlighted is panel.view.annotation_focus is None
+    assert not panel.undo() and not panel.redo()
+    assert panel.path == attempted
+    attempted.write_bytes(wav.read_bytes())
+    assert panel.reload()
+    assert panel.sound is not None and not panel.annotations
+    assert wav.with_name("rec.wav.annot.json").read_bytes() == original
+
+
+def test_frame_at_uses_view_coordinates_without_rounding_or_clipping(window):
+    view = window.panel.view
+    view.set_view(12000, 60001)
+    plot = view._plot_rect()
+    assert view.frame_at(plot.center().x()) == pytest.approx(36000.5)
+    assert view.frame_at(plot.left() - 1) < view.start
+    assert view.frame_at(plot.right() + 1) > view.stop
+
+
 def test_a_sound_that_is_given_is_shown_and_left_open(app, wav):
     with open_sound(wav) as sound:
         closing = _CountsClosing(sound)
@@ -1052,7 +1125,7 @@ def test_calibration_is_relative_to_one_of_any_other_unit(app, wav):
 
 def top_colour(view, channel):
     """Which of the 256 colours is the highest in the picture of ``channel``."""
-    from soundexplorer.browser import _COLORMAPS
+    from soundexplorer._render import _COLORMAPS
 
     colors = _COLORMAPS[view.settings.colormap].colors
     index = {int(c): i for i, c in enumerate(colors)}
@@ -1292,8 +1365,6 @@ def test_annotations_that_cannot_be_read_are_not_written_over(app, wav):
 
 
 def test_the_dialog_offers_the_labels_used_before(window, app, monkeypatch):
-    from soundexplorer import browser
-
     panel, view = window.panel, window.panel.view
     view.select(1000, 2000)
     panel.annotate("song")
@@ -1301,12 +1372,12 @@ def test_the_dialog_offers_the_labels_used_before(window, app, monkeypatch):
     seen = {}
 
     def accept(dialog):
-        label = dialog.findChild(browser.QComboBox)
+        label = dialog.findChild(QComboBox)
         seen["offered"] = [label.itemText(i) for i in range(label.count())]
         label.setCurrentText("alarm")
-        return browser.QDialog.DialogCode.Accepted
+        return QDialog.DialogCode.Accepted
 
-    monkeypatch.setattr(browser.QDialog, "exec", accept)
+    monkeypatch.setattr(QDialog, "exec", accept)
     view.select(3000, 4000)
     panel.annotate_action.trigger()
     assert set(seen["offered"]) == {"song", "call"}
@@ -1315,7 +1386,6 @@ def test_the_dialog_offers_the_labels_used_before(window, app, monkeypatch):
 
 def test_label_and_note_of_an_annotation_are_edited(app, wav, monkeypatch):
     from sound import Annotation, read_annotations, write_annotations
-    from soundexplorer import browser
 
     file = wav.with_name("rec.wav.annot.json")
     write_annotations(
@@ -1358,20 +1428,20 @@ def test_label_and_note_of_an_annotation_are_edited(app, wav, monkeypatch):
     seen = {}
 
     def accept(dialog):
-        label = dialog.findChild(browser.QComboBox)
+        label = dialog.findChild(QComboBox)
         seen.update(title=dialog.windowTitle(), label=label.currentText())
         seen["offered"] = {label.itemText(i) for i in range(label.count())}
         label.setCurrentText("song")
-        return seen.get("answer", browser.QDialog.DialogCode.Accepted)
+        return seen.get("answer", QDialog.DialogCode.Accepted)
 
-    monkeypatch.setattr(browser.QDialog, "exec", accept)
+    monkeypatch.setattr(QDialog, "exec", accept)
     panel.choose_edit(0)
     assert seen["title"] == "Edit annotation" and seen["label"] == "alarm"
     assert seen["offered"] == {"alarm", "call"}
     assert [a.label for a in read_annotations(file)] == ["song", "call"]
     assert read_annotations(file)[0].note == "second"
     # Cancelled: nothing is written.
-    seen["answer"] = browser.QDialog.DialogCode.Rejected
+    seen["answer"] = QDialog.DialogCode.Rejected
     write_annotations(file, panel.annotations)
     stamp = file.stat().st_mtime_ns
     panel.choose_edit(1)
@@ -1380,8 +1450,6 @@ def test_label_and_note_of_an_annotation_are_edited(app, wav, monkeypatch):
 
 
 def test_annotations_are_exported_for_raven(window, wav, monkeypatch):
-    from soundexplorer import browser
-
     panel, view = window.panel, window.panel.view
     assert not panel.raven_action.isEnabled()  # there are none yet
     view.select(24000, 36000, 3000, 6000)
@@ -1393,7 +1461,7 @@ def test_annotations_are_exported_for_raven(window, wav, monkeypatch):
         asked["suggestion"] = suggestion
         return suggestion, ""
 
-    monkeypatch.setattr(browser.QFileDialog, "getSaveFileName", where)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", where)
     panel.raven_action.trigger()
     target = wav.with_name("rec.Table.1.selections.txt")
     assert asked["suggestion"] == str(target)
@@ -1759,22 +1827,172 @@ def test_failed_annotation_save_leaves_document_and_history(window, monkeypatch)
 
 
 def test_annotation_point_from_context_menu(window, monkeypatch):
-    from soundexplorer import browser
+    from soundexplorer import _annotation_ui
 
     panel = window.panel
     view = panel.view
     click = QPoint(round(view._x_of(12000)), round(view._y_of(5000)))
 
-    class PointMenu(browser.QMenu):
+    class PointMenu(_annotation_ui.QMenu):
         def exec(self, position):
             action = next(
                 a for a in self.actions() if a.text() == "Annotate point here…"
             )
             action.trigger()
 
-    monkeypatch.setattr(browser, "QMenu", PointMenu)
-    monkeypatch.setattr(panel, "_ask_annotation", lambda title: ("event", "first"))
-    panel._show_view_menu(click)
+    monkeypatch.setattr(_annotation_ui, "QMenu", PointMenu)
+    monkeypatch.setattr(
+        _annotation_ui, "ask_annotation", lambda panel, title: ("event", "first")
+    )
+    view.customContextMenuRequested.emit(click)
     (point,) = panel.annotations
-    assert point.start == round(view._frame_at(click.x())) and point.is_point
+    assert point.start == round(view.frame_at(click.x())) and point.is_point
     assert (point.label, point.note) == ("event", "first")
+
+
+@pytest.fixture
+def external_panel(app, wav):
+    panel = BrowserPanel(external_annotations=True)
+    try:
+        panel.resize(1000, 650)
+        panel.show()
+        assert panel.open(wav)
+        app.processEvents()
+        assert panel.view.finish()
+        yield panel
+    finally:
+        panel.release()
+        panel.close()
+
+
+def test_external_mode_never_uses_adjacent_document(app, wav, monkeypatch):
+    from sound import Annotation, annotations_path
+    from soundexplorer import _panel
+
+    adjacent = annotations_path(wav)
+    adjacent.write_bytes(b"untouched")
+    monkeypatch.setattr(
+        _panel, "annotations_path", lambda *args: pytest.fail("looked up file")
+    )
+    panel = BrowserPanel(external_annotations=True)
+    with open_sound(wav) as borrowed:
+        try:
+            with pytest.raises(RuntimeError):
+                panel.set_external_annotations([])
+            assert panel.open(wav)
+            for show in (
+                lambda: panel.show_sound(borrowed),
+                lambda: panel.open(wav),
+                panel.reload,
+                panel.release,
+            ):
+                assert panel.sound is not None
+                assert panel.annotations_file is None and not panel.annotations_error
+                assert panel.annotations == []
+                panel.set_external_annotations([Annotation(100, 200, id="a")])
+                panel.highlight_annotation("a")
+                panel.select_annotation(0)
+                assert panel.view.selection == Selection(100, 200, 0, 24000)
+                assert not panel.annotate_action.isEnabled()
+                assert not panel.raven_action.isEnabled()
+                assert not panel.store_annotations([])
+                assert not panel.annotate("new")
+                assert not panel.annotate_point(100)
+                assert not panel.edit_annotation(0, "change", "")
+                assert not panel.remove_annotation(0)
+                assert not panel.set_annotation_extension("test", {"key": 1})
+                assert not panel.undo() and not panel.redo()
+                assert not panel.export_raven(adjacent)
+                assert panel.annotations[0].id == "a"
+                show()
+                assert panel.view.annotations == () and panel.view.highlighted is None
+        finally:
+            panel.release()
+    assert adjacent.read_bytes() == b"untouched"
+
+
+def test_file_panel_rejects_external_annotations(window):
+    with pytest.raises(RuntimeError):
+        window.panel.set_external_annotations([])
+
+
+def test_external_replacement_is_atomic_and_tracks_ids(external_panel, wav, make_wav):
+    from sound import Annotation, AnnotationFile, annotations_path
+
+    panel = external_panel
+    a = Annotation(100, 200, id="call")
+    b = Annotation(96000, id="end")
+    items = [a, b]
+    panel.set_external_annotations(items)
+    items.clear()
+    assert panel.annotations == [a, b]
+    assert panel.highlight_annotation("end")
+    assert panel.view.highlighted == 1
+    changes = []
+    panel.annotations_changed.connect(lambda: changes.append(panel.view.highlighted))
+    document = AnnotationFile.from_sound(panel.sound, [b, a], usermetadata={"trial": 1})
+    panel.set_external_annotations(document)
+    assert changes == [0]
+    other = make_wav("short.wav", np.zeros(400))
+    with open_sound(other) as sound:
+        incompatible = AnnotationFile.from_sound(sound, [a])
+    for invalid in (
+        incompatible,
+        [a, a],
+        [Annotation(96001)],
+        [Annotation(10, channel=2)],
+        [Annotation(10, parent="absent")],
+    ):
+        with pytest.raises(ValueError):
+            panel.set_external_annotations(invalid)
+        assert panel.annotation_document == document
+        assert panel.view.annotations == (b, a)
+        assert panel.view.highlighted == 0
+    assert changes == [0]
+    panel.set_external_annotations([a])
+    assert changes == [0, None]
+    assert panel.highlight_annotation("call")
+    assert not panel.highlight_annotation("unknown")
+    assert panel.view.highlighted is None
+    panel.set_external_annotations([])
+    assert not panel.annotations and not annotations_path(wav).exists()
+
+
+def test_external_click_activates_visible_annotation_by_id(external_panel, monkeypatch):
+    from sound import Annotation
+    from soundexplorer import _annotation_ui
+
+    panel, view = external_panel, external_panel.view
+    panel.set_external_annotations(
+        [
+            Annotation(10000, 30000, id="call", channel=1, label="Call"),
+            Annotation(20000, id="point", channel=1),
+        ]
+    )
+    hits = []
+    panel.annotation_activated.connect(hits.append)
+    left = Qt.MouseButton.LeftButton
+    call = QPoint(round(view._x_of(15000)), round(view._y_of(5000)))
+    point = QPoint(round(view._x_of(20000)), call.y())
+    QTest.mouseClick(view, left, pos=call)
+    assert not hits
+    panel.show_channels([1])
+    QTest.mouseClick(view, left, pos=call)
+    assert hits == ["call"] and view.highlighted == 0
+    QTest.mouseClick(view, left, pos=point)
+    assert hits == ["call", "point"] and view.highlighted == 1
+    panel.highlight_annotation(None)
+    assert view.selection is None and view.highlighted is None
+    labels = []
+
+    class Menu(_annotation_ui.QMenu):
+        def exec(self, position):
+            labels.extend(action.text() for action in self.actions())
+
+    monkeypatch.setattr(_annotation_ui, "QMenu", Menu)
+    view.customContextMenuRequested.emit(call)
+    assert any(label.startswith("Select") for label in labels)
+    assert not any(
+        label.startswith(("Edit", "Remove", "&Annotate")) for label in labels
+    )
+    assert hits == ["call", "point"]

@@ -695,7 +695,7 @@ class ExplorerWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self.editor.confirm_discard():
-            self.browser.show_message(_BROWSER_HINT)  # ends its reading
+            self.browser.release()
             event.accept()
         else:
             event.ignore()
