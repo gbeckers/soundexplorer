@@ -27,8 +27,14 @@ from PySide6.QtWidgets import QApplication, QToolTip, QWidget
 
 from sound import Annotation, Sound, format_duration
 
-from ._navigation import Selection, clipped_selection, frame_range, frequency_band
-from ._readers import _Worker
+from ._navigation import (
+    _MIN_SPAN,
+    Selection,
+    clipped_selection,
+    frame_range,
+    frequency_band,
+)
+from ._readers import _DetailJob, _Worker
 from ._render import (
     _COLORMAPS,
     _COLOURING,
@@ -62,7 +68,8 @@ _GRAB, _HANDLE = 5, 7
 # after this many seconds if the disk is slow.
 _PATIENCE = 0.3
 _TIME_STEPS = (
-    (0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5)
+    (0.000001, 0.000002, 0.000005, 0.00001, 0.00002, 0.00005, 0.0001, 0.0002, 0.0005)
+    + (0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5)
     + (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800)
     + (3600, 7200, 10800, 21600, 43200, 86400)
 )
@@ -88,7 +95,10 @@ def _round_duration(most: float) -> float:
 
 
 def _clock(seconds: float, step: float) -> str:
-    """``seconds`` as H:MM, H:MM:SS or H:MM:SS.mmm, whichever ``step`` needs."""
+    """Clock labels down to microseconds for sample inspection."""
+    if step < 0.001:
+        whole, fraction = divmod(round(seconds * 1_000_000), 1_000_000)
+        return f"{_clock(whole, 1)}.{fraction:06d}"
     ms = round(seconds * 1000)
     h, rest = divmod(ms, 3_600_000)
     m, rest = divmod(rest, 60_000)
@@ -143,7 +153,7 @@ class SpectrogramView(QWidget):
         #: The frequencies shown, as (lowest, highest) in Hz; ``None`` is all
         #: of them. See :meth:`set_band`.
         self.band: tuple[float, float] | None = None
-        self.pointer = ""
+        self._detail: _DetailJob | None = None
         #: The frame that is heard, shown as a line; see :meth:`set_playhead`.
         self.playhead: float | None = None
         #: What the user has selected; change it with :meth:`select`.
@@ -241,6 +251,7 @@ class SpectrogramView(QWidget):
         self._poll.stop()
         self.sound = sound
         self.scan = self.overview_request = None
+        self._detail = None
         self._shown_version = None
         self._overview_error = ""
         self._pictures = {}
@@ -320,6 +331,9 @@ class SpectrogramView(QWidget):
     def zoom(self, factor: float, at: float | None = None) -> None:
         """Show ``factor`` times as much, keeping frame ``at`` where it is."""
         at = (self.start + self.stop) / 2 if at is None else at
+        span = self.stop - self.start
+        if span > 0:
+            factor = max(factor, min(1.0, max(1.0, _MIN_SPAN * self._columns()) / span))
         self.set_view(at - (at - self.start) * factor, at + (self.stop - at) * factor)
 
     def pan(self, fraction: float) -> None:
@@ -482,7 +496,10 @@ class SpectrogramView(QWidget):
             self._overview_failed(e)
             return
         self._scan_began = time.monotonic()
-        self._worker.submit(self.scan)
+        self._detail = None
+        if self.stop - self.start <= 2 * self.overview_request.width:
+            self._detail = _DetailJob(self.overview_request, self.scan)
+        self._worker.submit(self._detail or self.scan)
         self._poll.start()
 
     def _overview_failed(self, error: Exception) -> None:
@@ -527,7 +544,13 @@ class SpectrogramView(QWidget):
                 self.changed.emit()
                 return
             pictures = paint_pictures(
-                request, result, self.settings, self.low, self.high, status.hop_frames
+                request,
+                result,
+                self.settings,
+                self.low,
+                self.high,
+                status.hop_frames,
+                self._detail.samples if self._detail else None,
             )
         except Exception as e:
             self._overview_failed(e)
@@ -579,7 +602,8 @@ class SpectrogramView(QWidget):
             quality += f" · visible extents without a window: {status.missed_extents}"
         if status.sampled and windows is not None:
             quality += f" · up to {windows} windows per pixel"
-        parts = [self.pointer] if self.pointer else []
+        pointer = self.pointer
+        parts = [pointer] if pointer else []
         selection = self.selection
         # Not what is already written at the selection itself.
         if selection is not None and not self.settings.selection_labels:
@@ -588,7 +612,10 @@ class SpectrogramView(QWidget):
             if selection.low > 0 or selection.high < sound.samplerate / 2:
                 text += f", {selection.low / 1000:.2f}–{selection.high / 1000:.2f} kHz"
             parts.append(text)
-        parts += [f"{format_duration(seconds)} shown", resolution, quality]
+        duration = (
+            format_duration(seconds) if seconds >= 0.01 else f"{seconds * 1000:.4g} ms"
+        )
+        parts += [f"{duration} shown", resolution, quality]
         if status.done and self._shown_version == status.version:
             parts.append("finished")
         elif status.progress >= 1:
@@ -1326,19 +1353,25 @@ class SpectrogramView(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(color)
         painter.setBrush(color)
-        # Break the trace wherever the column has no waveform data.
-        boundaries = np.flatnonzero(
-            np.diff(picture.waveform_available, prepend=False, append=False)
-        )
-        for start, stop in boundaries.reshape(-1, 2):
-            if stop == start + 1:
-                painter.drawLine(
-                    QPointF(xs[start], highs[start]), QPointF(xs[start], lows[start])
-                )
-                continue
-            outline = [QPointF(xs[i], highs[i]) for i in range(start, stop)]
-            outline += [QPointF(xs[i], lows[i]) for i in range(stop - 1, start - 1, -1)]
-            painter.drawPolygon(QPolygonF(outline))
+        if picture.samples is not None:
+            self._paint_samples(painter, wave, picture)
+        else:
+            # Break the trace wherever the column has no waveform data.
+            boundaries = np.flatnonzero(
+                np.diff(picture.waveform_available, prepend=False, append=False)
+            )
+            for start, stop in boundaries.reshape(-1, 2):
+                if stop == start + 1:
+                    painter.drawLine(
+                        QPointF(xs[start], highs[start]),
+                        QPointF(xs[start], lows[start]),
+                    )
+                    continue
+                outline = [QPointF(xs[i], highs[i]) for i in range(start, stop)]
+                outline += [
+                    QPointF(xs[i], lows[i]) for i in range(stop - 1, start - 1, -1)
+                ]
+                painter.drawPolygon(QPolygonF(outline))
         painter.restore()
         if not label:
             return
@@ -1349,6 +1382,30 @@ class SpectrogramView(QWidget):
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop,
             label,
         )
+
+    def _paint_samples(
+        self, painter: QPainter, wave: QRectF, picture: _Picture
+    ) -> None:
+        """Place each vertex at the sample's actual frame, never across a gap."""
+        samples = picture.samples
+        assert samples is not None
+        first = math.ceil(picture.start)
+        markers = self._columns() > 4 * (self.stop - self.start)
+        middle = wave.center().y()
+        scale = (wave.height() / 2 - 2) / picture.amplitude
+        boundaries = np.flatnonzero(
+            np.diff(np.isfinite(samples), prepend=False, append=False)
+        )
+        for start, stop in boundaries.reshape(-1, 2):
+            points = [
+                QPointF(self._x_of(first + i), middle - samples[i] * scale)
+                for i in range(start, stop)
+            ]
+            if len(points) > 1:
+                painter.drawPolyline(QPolygonF(points))
+            if markers or len(points) == 1:
+                for point in points:
+                    painter.drawEllipse(point, 1.8, 1.8)
 
     def _fitted_wave_label(self, label: str, picture: _Picture, height: float) -> str:
         """``label`` as there is room for it beside an oscillogram.
@@ -1376,7 +1433,12 @@ class SpectrogramView(QWidget):
         for a channel that says what it measured, as that.
         """
         picture = picture or self._pictures.get(channel)
-        if picture is None or not picture.waveform_available.any():
+        if picture is None:
+            return ""
+        if picture.samples is not None:
+            if not np.isfinite(picture.samples).any():
+                return ""
+        elif not picture.waveform_available.any():
             return ""
         calibration = self.calibration(channel)
         if calibration is None:
@@ -1388,7 +1450,7 @@ class SpectrogramView(QWidget):
         assert self.sound is not None
         rate = self.sound.samplerate
         seconds = (self.stop - self.start) / rate
-        least = 110 * seconds / plot.width()
+        least = (145 if seconds < 0.01 else 110) * seconds / plot.width()
         step = next((s for s in _TIME_STEPS if s >= least), None)
         if step is None:
             step = 86400.0 * math.ceil(least / 86400)
@@ -1477,7 +1539,8 @@ class SpectrogramView(QWidget):
 
         def time(frame: float) -> str:
             seconds = frame / rate
-            return _clock((origin + seconds) % 86400 if clock else seconds, 0.001)
+            step = 1e-6 if self._detail else 0.001
+            return _clock((origin + seconds) % 86400 if clock else seconds, step)
 
         # Where a text can be: before or after a place, above or below one.
         left, right = max(x0, plot.left()), min(x1, plot.right())
@@ -1513,7 +1576,9 @@ class SpectrogramView(QWidget):
             wanted.append((f"{low:.2f} kHz", places))
         # In words below a minute, so that it is not taken for a time.
         seconds = (selection.stop - selection.start) / rate
-        if seconds < 1:
+        if seconds < 0.001:
+            length = f"{seconds * 1e6:.2f} µs"
+        elif seconds < 1:
             length = f"{seconds * 1000:.1f} ms"
         elif seconds < 60:
             length = f"{seconds:.3f} s"
@@ -1796,23 +1861,57 @@ class SpectrogramView(QWidget):
             shift = (x - position.x()) / self._columns() * (stop - start)
             self.set_view(start + shift, stop + shift)
         self._point_line(position.x(), position.y())
-        lane = self._lane_at(position.y())
-        plot = self._plot_rect(lane)
-        frame = min(max(self.frame_at(position.x()), self.start), self.stop)
-        seconds = frame / self.sound.samplerate
+        self.changed.emit()
+
+    @property
+    def pointer(self) -> str:
+        """Describe the current pointer, updating even when the view moves under it."""
+        x, y = self._pointer_x, self._pointer_y
+        if x is None or y is None or self.sound is None or self.stop <= self.start:
+            return ""
+        lane = self._lane_at(y)
+        wave, plot = self._lanes()[lane]
+        frame = min(max(self.frame_at(x), self.start), self.stop)
         step = (self.stop - self.start) / self.sound.samplerate / self._columns()
+        suffix = ""
+        if wave.contains(x, y) and self._detail is not None:
+            channel = self.channels[lane]
+            picture = self._pictures.get(channel)
+            if (
+                self._shown_version is None
+                or picture is None
+                or picture.samples is None
+            ):
+                return "updating"
+            if not self._detail.request.covered_at(frame):
+                suffix = " · gap"
+            else:
+                first = math.ceil(self.start)
+                index = min(
+                    max(math.floor(frame + 0.5) - first, 0), len(picture.samples) - 1
+                )
+                if not np.isfinite(picture.samples[index]):
+                    index = math.floor(frame) - first
+                if index < 0 or not np.isfinite(picture.samples[index]):
+                    return "no visible sample"
+                frame = first + index
+                value = float(picture.samples[index])
+                suffix = f" · frame {frame} · {value} FS"
+                metadata = self.sound.channels[channel]
+                if metadata.scale and metadata.unit and metadata.unit.strip():
+                    suffix += f" · {value * metadata.scale:.9g} {metadata.unit.strip()}"
+        elif plot.top() <= y <= plot.bottom():
+            suffix = f", {self._frequency_at(y, lane) / 1000:.2f} kHz"
+        seconds = frame / self.sound.samplerate
         when = self.sound.start_datetime
         if when is not None:
             at = when + timedelta(seconds=seconds)
-            self.pointer = f"{at:%Y-%m-%d} " + _clock(
-                (self._origin() + seconds) % 86400, step
+            return (
+                f"{at:%Y-%m-%d} "
+                + _clock((self._origin() + seconds) % 86400, step)
+                + suffix
             )
-        else:
-            self.pointer = _clock(seconds, step)
-        if plot.top() <= position.y() <= plot.bottom():
-            frequency = self._frequency_at(position.y(), lane)
-            self.pointer += f", {frequency / 1000:.2f} kHz"
-        self.changed.emit()
+        return _clock(seconds, step) + suffix
 
     def _point_line(self, x: float | None, y: float | None = None) -> None:
         """Move the lines that follow the pointer: through all channels, or
@@ -1846,6 +1945,7 @@ class SpectrogramView(QWidget):
 
     def leaveEvent(self, event: QEvent) -> None:
         self._point_line(None)
+        self.changed.emit()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         key = event.key()

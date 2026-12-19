@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import math
 import threading
+from bisect import bisect_right
+from collections.abc import Callable
 from pathlib import Path
+
+import numpy as np
 
 from sound import Sound, WriteResult, open_sound
 
 from ._scan import Scan
-from .overview import OverviewJob
+from .overview import OverviewJob, OverviewRequest
 
 
 class Source:
@@ -58,6 +63,41 @@ class Source:
         return path.with_name(Path(stem).stem if stem == path.name else stem)
 
 
+class _DetailJob:
+    """Read the visible samples before starting the overview on the same thread."""
+
+    def __init__(self, request: OverviewRequest, overview: OverviewJob) -> None:
+        self.request = request
+        self.overview = overview
+        self.samples: np.ndarray | None = None
+
+    def run(self, stop: Callable[[], bool]) -> bool:
+        r = self.request
+        first, end = math.ceil(r.start), math.ceil(r.stop)
+        # One row per integer frame. NaNs break the trace at recording gaps.
+        samples = np.full((end - first, len(r.channels)), np.nan)
+        coverage = r.coverage
+        i = bisect_right(coverage, first, key=lambda e: e.stop)
+        while i < len(coverage) and coverage[i].start < end:
+            if stop():
+                return False
+            extent = coverage[i]
+            lo, hi = max(first, extent.start), min(end, extent.stop)
+            data = r.sound.read_frames(lo, hi - lo, r.channels)
+            if not np.isfinite(data).all():
+                raise ValueError("Nonfinite sample in detailed waveform")
+            samples[lo - first : hi - first] = data
+            i += 1
+        fmt = r.sound.sample_format
+        if fmt.kind == "pcm":
+            scale = 2 ** (fmt.bits - 1)
+            if fmt.unsigned:
+                samples -= scale
+            samples /= scale
+        self.samples = samples
+        return not stop() and self.overview.run(stop)
+
+
 class _Worker(threading.Thread):
     """Runs scans one at a time; a new one makes it drop the one it is on.
 
@@ -68,13 +108,13 @@ class _Worker(threading.Thread):
     def __init__(self) -> None:
         super().__init__(daemon=True, name="sound-browser-scan")
         self._wake = threading.Condition()
-        self._next: Scan | OverviewJob | None = None
+        self._next: Scan | OverviewJob | _DetailJob | None = None
         self._closing = False
         #: Why the last scan stopped, if it failed.
         self.error = ""
         self.start()
 
-    def submit(self, scan: Scan | OverviewJob) -> None:
+    def submit(self, scan: Scan | OverviewJob | _DetailJob) -> None:
         with self._wake:
             self.error = ""
             self._next = scan

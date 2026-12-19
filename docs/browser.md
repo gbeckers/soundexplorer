@@ -141,8 +141,30 @@ frequencies have gestures of their own; see
 | Zoom to what is selected | Enter, or **View ▸ Zoom to selection** (Ctrl+E) |
 
 Zooming with the scroll wheel keeps the moment under the pointer where it is,
-so point at what you want to see and scroll. Zooming in stops when a pixel is
-four samples wide.
+so point at what you want to see and scroll. At maximum zoom, consecutive
+samples are 20 pixels apart. A 1,200-pixel plot then spans 60 frames,
+or 1.25 ms at 48 kHz.
+
+### Inspecting individual samples
+
+Watch the oscillogram as you zoom in. At two frames per pixel or closer,
+the browser reads the visible samples directly and draws a line through
+them. When the spacing exceeds four pixels, dots mark the samples.
+The connecting lines are a visual aid. Recording gaps break the trace.
+Both overview modes show the same samples, even when the view contains
+no spectral centre.
+
+Move the pointer over the oscillogram to inspect the nearest visible
+sample in that channel. The status line shows its time, zero-based frame
+number and signed amplitude relative to full scale (FS). Time is rounded
+to microseconds at close zoom. Use the frame number for an exact position.
+In a recording gap the status line shows **gap**.
+
+If the channel has a calibration scale and unit, the status line also
+shows the amplitude in that unit. For example, a sample of 0.25 FS with
+a scale of −2 Pa per full scale reads −0.5 Pa. This is the instantaneous
+amplitude. The label at the left of the oscillogram gives the magnitude
+used for the vertical scale.
 
 The arrow keys, Home, Enter and Escape act on the picture when it has the
 keyboard focus; click in it once if they do not respond.

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 # Fewest frames per column: zooming in stops here.
-_MIN_SPAN = 4.0
+_MIN_SPAN = 1 / 20
 # How many times less than all frequencies can be shown.
 _MOST_BAND_ZOOM = 200.0
 

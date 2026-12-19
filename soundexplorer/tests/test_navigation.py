@@ -11,8 +11,9 @@ from soundexplorer._navigation import (
 
 def test_zoom_preserves_span_at_edges_and_respects_short_recordings():
     assert frame_range(-50, 450, 1000, 100) == (0, 500)
-    assert frame_range(950, 951, 1000, 100) == (600, 1000)
-    assert frame_range(0, 1, 60, 100) == (0, 60)
+    assert frame_range(950, 951, 1000, 100) == (950, 955)
+    assert frame_range(0, 1, 60, 100) == (0, 5)
+    assert frame_range(0, 1, 3, 100) == (0, 3)
     assert frame_range(0, 1, 0, 100) == (0, 0)
 
 

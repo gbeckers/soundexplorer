@@ -715,7 +715,7 @@ def test_zooming_and_moving_stay_within_the_recording(window):
     view.pan(5)
     assert (view.start, view.stop) == (48000.0, 96000.0)
     view.zoom(1e-9)
-    assert view.stop - view.start == _MIN_SPAN * view.scan.width
+    assert view.stop - view.start == pytest.approx(_MIN_SPAN * view.scan.width)
     assert view.finish()
     assert view._picture.start == view.start
     view.zoom(1e12)
@@ -2354,5 +2354,114 @@ def test_complete_draws_cells_only_within_the_same_extent(app, make_wav):
             assert view._level_readout(70, 0, 0)[1] == "gap"
             assert np.isnan(pic.drawn_centres[np.argmin(abs(mid - 100))])
             assert view._level_readout(100, 0, 0)[1] == "no window"
+        finally:
+            panel.release()
+
+
+def test_sample_zoom_limit_and_transition(window):
+    view = window.panel.view
+    x = view._plot_rect().left() + view._columns() / 4
+    anchor = view.frame_at(x)
+    for _ in range(3):
+        view.zoom(1e-8, at=view.frame_at(x))
+        assert view.frame_at(x) == pytest.approx(anchor, abs=1e-8)
+        assert view.stop - view.start == pytest.approx(view._columns() / 20)
+    assert view.finish()
+    assert view._picture.samples is not None
+    view.set_view(0, 2 * view._columns())
+    assert view.finish() and len(view._picture.samples) == 2 * view._columns()
+    view.set_view(0, 2 * view._columns() + 1)
+    assert view.finish() and view._picture.samples is None
+
+
+@pytest.mark.parametrize("mode", ["Progressive", "Complete"])
+def test_sample_pointer_and_signed_calibration(app, make_wav, mode):
+    import sound
+    from sound import Channel, write_sidecar
+
+    if mode == "Complete" and not hasattr(sound, "Spectrogram"):
+        pytest.skip("requires sound with Spectrogram")
+    data = np.zeros((4096, 2))
+    data[48] = [8192, -16384]
+    data[49] = [-1, 0]
+    wav = make_wav("detail.wav", data)
+    sidecar = write_sidecar(wav, channels=[Channel("mic", -2.0, "Pa"), "other"])
+    panel = BrowserPanel()
+    try:
+        panel.overview.setCurrentText(mode)
+        assert panel.open(sidecar)
+        panel.show_channels([0, 1])
+        view = panel.view
+        view.set_view(10.25, 100.25)
+        assert view.finish()
+        for channel in (0, 1):
+            pic = view._pictures[channel]
+            np.testing.assert_array_equal(pic.samples, data[11:101, channel] / 32768)
+            assert pic.amplitude == (0.25, 0.5)[channel]
+        if mode == "Complete":
+            assert not view._picture.available.any()
+        move_pointer(view, view._x_of(48.4), view._wave_rect(0).center().y())
+        assert view.pointer == "0:00:00.001000 · frame 48 · 0.25 FS · -0.5 Pa"
+        move_pointer(view, view._x_of(48), view._wave_rect(1).center().y())
+        assert view.pointer == "0:00:00.001000 · frame 48 · -0.5 FS"
+        move_pointer(view, view._x_of(48.6), view._wave_rect(0).center().y())
+        assert "0:00:00.001021 · frame 49" in view.pointer
+        view.pan(1)
+        assert view.finish()
+        assert "frame 139" in view.pointer
+        assert not view.grab().isNull()
+    finally:
+        panel.release()
+
+
+def test_detail_gap_and_markers(app, make_wav):
+    from unittest.mock import Mock
+
+    from sound import AudioFile, SegmentedSound
+
+    a = AudioFile(make_wav("a.wav", np.ones(40)))
+    b = AudioFile(make_wav("b.wav", -np.ones(40)))
+    with SegmentedSound([a, b], [0, 60], fill=0) as src:
+        panel = BrowserPanel()
+        try:
+            view = panel.view
+            view.resize(700, 400)
+            panel.show_sound(src)
+            assert view.finish()
+            pic = view._picture
+            assert np.isnan(pic.samples[40:60]).all()
+            wave = view._wave_rect()
+            painter = Mock()
+            view._paint_samples(painter, wave, pic)
+            assert painter.drawEllipse.call_count == 80
+            left, right = painter.drawPolyline.call_args_list
+            assert left.args[0].last().x() == view._x_of(39)
+            assert right.args[0].first().x() == view._x_of(60)
+            move_pointer(view, view._x_of(39.8), wave.center().y())
+            assert "frame 39" in view.pointer
+            move_pointer(view, view._x_of(59.9), wave.center().y())
+            assert view.pointer.endswith(" · gap")
+            view.resize(300, 400)
+            painter.reset_mock()
+            view._paint_samples(painter, wave, pic)
+            assert painter.drawPolyline.call_count == 2
+            painter.drawEllipse.assert_not_called()
+        finally:
+            panel.release()
+
+
+@pytest.mark.parametrize("bits", [8, 24])
+def test_detail_native_codes(app, make_wav, bits):
+    from sound import AudioFile
+
+    scale = 2 ** (bits - 1)
+    data = np.array([-scale, -1, 0, scale - 1])
+    path = make_wav("native.wav", data + (128 if bits == 8 else 0), bits=bits)
+    with AudioFile(path, dtype="native") as src:
+        panel = BrowserPanel()
+        try:
+            panel.show_sound(src)
+            assert panel.view.finish()
+            np.testing.assert_array_equal(panel.view._picture.samples, data / scale)
         finally:
             panel.release()

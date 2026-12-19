@@ -220,6 +220,7 @@ class _Picture:
     waveform_available: np.ndarray
     drawn_centres: np.ndarray | None
     visited: np.ndarray
+    samples: np.ndarray | None
 
 
 def _spectrum_cells(
@@ -255,6 +256,7 @@ def paint_pictures(
     low: float,
     high: float,
     hop_frames: int | None = None,
+    samples: np.ndarray | None = None,
 ) -> dict[int, _Picture]:
     """A picture of each channel of the request, all to the same scale."""
     result.validate(request)
@@ -301,6 +303,8 @@ def paint_pictures(
         )
         for snap in snaps
     ]
+    if samples is not None:
+        largest = np.fmax.reduce(np.abs(samples), axis=0, initial=1e-9).tolist()
     bounds, amplitudes = {}, {}
     for group in set(groups):
         members = [i for i, g in enumerate(groups) if g == group]
@@ -355,5 +359,6 @@ def paint_pictures(
             waveform,
             drawn_centres,
             visited,
+            None if samples is None else samples[:, i],
         )
     return pictures

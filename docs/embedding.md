@@ -157,6 +157,11 @@ preferences. A standalone `SpectrogramView` also accepts
 Selection measurements, playback and audio export still read the Sound
 independently, even when a host supplies the display.
 
+At two frames per pixel or closer, the browser reads visible samples on
+the same worker thread before running the provider. These samples supply
+the detailed oscillogram and pointer values. The provider continues to
+supply the spectrogram. See [Inspecting individual samples](browser.md#inspecting-individual-samples).
+
 For example, this provider records the range of each request and delegates
 the work to the standard scanner.
 
