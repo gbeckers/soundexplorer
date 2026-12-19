@@ -1996,3 +1996,121 @@ def test_external_click_activates_visible_annotation_by_id(external_panel, monke
         label.startswith(("Edit", "Remove", "&Annotate")) for label in labels
     )
     assert hits == ["call", "point"]
+
+
+class _ConstantOverview:
+    """An independent display provider whose output is unrelated to the audio."""
+
+    def __init__(self, request):
+        self.request = request
+        self.picture = None
+
+    def run(self, stop):
+        from soundexplorer.overview import ChannelOverview, OverviewResult
+
+        if stop():
+            return False
+        width = self.request.width
+        power = np.full((width, len(self.request.frequencies)), 0.01)
+        waveform = np.zeros(width)
+        channel = ChannelOverview(power, power * 10, waveform, waveform)
+        self.picture = OverviewResult(
+            (channel,) * len(self.request.channels),
+            np.ones(width, dtype=int),
+            np.ones(width, dtype=bool),
+        )
+        return True
+
+    def status(self):
+        from soundexplorer.overview import OverviewStatus
+
+        done = self.picture is not None
+        return OverviewStatus(int(done), done, done, float(done), sampled=False)
+
+    def result(self):
+        return self.picture
+
+
+def test_host_overview_changes_only_display_and_reuses_data(app, wav):
+    requests = []
+
+    def provider(request):
+        requests.append(request)
+        return _ConstantOverview(request)
+
+    panel = BrowserPanel(overview_provider=provider)
+    try:
+        assert panel.open(wav)
+        view = panel.view
+        assert view.finish()
+        assert view.level_at(48000, 3000, 0) == pytest.approx(-20)
+        view.select(24000, 72000, 2000, 4000)
+        assert panel.info.finish()
+        assert "Peak frequency 3.00 kHz · level -6.2 dB" in panel.info.text()
+        before = len(requests)
+        view.apply(dataclasses.replace(view.settings, statistic="max"))
+        assert view.level_at(48000, 3000, 0) == pytest.approx(-10)
+        assert len(requests) == before
+        panel.show_channels([0, 1])
+        view.set_view(12000.25, 48000.75)
+        view.apply(dataclasses.replace(view.settings, nfft=256, padding=2))
+        assert view.finish()
+        request = requests[-1]
+        assert request.sound is panel.sound
+        assert (request.start, request.stop) == (12000.25, 48000.75)
+        assert request.channels == (0, 1)
+        assert (request.nfft, request.padding) == (256, 2)
+        assert view.level_at(24000, 6000, 1) == pytest.approx(-10)
+    finally:
+        panel.release()
+
+
+def test_superseded_overview_cannot_publish_an_error(app, wav):
+    import threading
+
+    started = threading.Event()
+    cancelled = threading.Event()
+
+    class Slow(_ConstantOverview):
+        def run(self, stop):
+            started.set()
+            deadline = time.monotonic() + 5
+            while not stop() and time.monotonic() < deadline:
+                time.sleep(0.001)
+            if stop():
+                cancelled.set()
+            raise ValueError("obsolete result")
+
+    def provider(request):
+        return _ConstantOverview(request) if started.is_set() else Slow(request)
+
+    panel = BrowserPanel(overview_provider=provider)
+    try:
+        assert panel.open(wav) and started.wait(2)
+        panel.view.set_view(12000, 48000)
+        assert panel.view.finish() and cancelled.is_set()
+        assert "obsolete result" not in panel.view.describe()
+        assert panel.view.level_at(20000, 3000, 0) == pytest.approx(-20)
+    finally:
+        panel.release()
+
+
+def test_invalid_overview_is_reported_and_next_view_recovers(app, wav):
+    class BadShape(_ConstantOverview):
+        def result(self):
+            return dataclasses.replace(self.picture, channels=())
+
+    def provider(request):
+        return BadShape(request) if request.start == 0 else _ConstantOverview(request)
+
+    panel = BrowserPanel(overview_provider=provider)
+    try:
+        assert panel.open(wav)
+        assert not panel.view.finish()
+        assert "channel count" in panel.view.describe()
+        assert panel.view.level_at(20000, 3000, 0) is None
+        panel.view.set_view(12000, 48000)
+        assert panel.view.finish()
+        assert panel.view.level_at(20000, 3000, 0) == pytest.approx(-20)
+    finally:
+        panel.release()

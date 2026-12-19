@@ -144,3 +144,64 @@ dropdown to zoom to it. This example discards its marks on close.
 ```{literalinclude} ../examples/external_annotations.py
 :language: python
 ```
+
+## Supplying a display overview
+
+Pass an `overview_provider` to `BrowserPanel` or `SpectrogramView` to change
+how the display gets its data. By default the browser starts a progressive
+scan for each view. It samples long intervals and keeps no disk cache.
+Selection measurements, playback and audio export still read the Sound
+independently, even when a host supplies the display.
+
+For example, this provider records the range of each request and delegates
+the work to the standard scanner.
+
+```python
+from soundexplorer.browser import BrowserPanel
+from soundexplorer.overview import OverviewJob, OverviewRequest, progressive_overview
+
+def traced_overview(request: OverviewRequest) -> OverviewJob:
+    print(request.start, request.stop, request.width, request.channels)
+    return progressive_overview(request)
+
+panel = BrowserPanel(overview_provider=traced_overview)
+```
+
+A request describes one time range in recording frames, across the full
+frequency range. The browser requests new data when the time range, width,
+channels, FFT window length or padding changes. It can reuse the same data
+for changes in frequency zoom, colour scale or mean versus maximum power.
+
+### Implementing a provider
+
+1. The browser calls the provider on the GUI thread. Return a fresh job
+   promptly. The Sound is borrowed. Leave it open and read samples only
+   during `run`. A job superseded while queued may never run.
+2. The browser calls `job.run(stop)` on its reader thread. Check `stop()`
+   between bounded blocks of work. Return `False` on cancellation. Otherwise
+   publish a final result, mark the job done and return `True`. Raise an
+   exception for a read failure. Closing the panel waits for the worker.
+3. The GUI can call `job.status()` and `job.result()` concurrently with
+   computation. Keep both safe and free of disk I/O. Increment the status
+   version for each new picture. Set `ready` when a preview can replace
+   the old view. The browser may also request an earlier partial result
+   on a slow scan. Return `None` until the first data are available.
+   Published arrays must remain stable while later results are computed.
+
+The [overview types](api.md#display-overviews) are usable without Qt.
+Each result supplies both statistics in linear power, with bins in
+ascending frequency order. Channel order follows the request. The browser
+applies calibration and converts to display levels. The current interface
+uses the requested FFT grid and equal-width columns. A provider with a
+different native grid must account for that difference explicitly.
+
+### Interpreting a result
+
+- `request.coverage` gives defined frame ranges from the Sound, including
+  intentional silence. `request.edges` gives column boundaries in frames.
+- `status.sampled` indicates whether the computation plan omits windows.
+  A sampled job can reach `progress == 1` and still miss short events.
+- `result.visited` indicates which columns have been inspected.
+  `result.count` gives the number of contributing windows. A visited column
+  with zero contributions can still contain a short stretch of recorded
+  audio. Use recording coverage to identify gaps.

@@ -195,8 +195,9 @@ class Scan:
                     if stop():
                         return False
                     self._add(np.arange(i, min(i + _CHUNK, self.width)), [stratum])
-        self.done = True
-        self.version += 1
+        with self._lock:
+            self.done = True
+            self.version += 1
         return True
 
     def _add(self, columns: np.ndarray, strata: list[int]) -> None:
@@ -277,6 +278,11 @@ class Scan:
 
     # --- looking ---------------------------------------------------------
 
+    @property
+    def progress(self) -> float:
+        """Fraction of the planned windows processed so far."""
+        return self._windows_done / (self.width * self.nwindows)
+
     def snapshot(self) -> Snapshot:
         """A copy of what is known now of the first channel, or the only one.
 
@@ -292,7 +298,7 @@ class Scan:
         with self._lock:
             count = self._count.copy()
             visited = self._visited.copy()
-            progress = self._windows_done / (self.width * self.nwindows)
+            progress = self.progress
             return [
                 Snapshot(
                     mean=self._total[i] / np.maximum(count, 1)[:, None],

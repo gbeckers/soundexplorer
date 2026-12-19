@@ -80,3 +80,26 @@ See [Embedding the sound browser](embedding.md) for a runnable example.
 .. autoclass:: soundlab.tools.LabTools
    :members:
 ```
+
+## Display overviews
+
+The Qt-independent provider interface is in `soundexplorer.overview`.
+See [Supplying a display overview](embedding.md#supplying-a-display-overview)
+for the threading and cancellation rules.
+
+```{eval-rst}
+.. autoclass:: soundexplorer.overview.OverviewRequest
+   :members:
+
+.. autoclass:: soundexplorer.overview.OverviewJob
+   :members:
+
+.. autoclass:: soundexplorer.overview.OverviewStatus
+
+.. autoclass:: soundexplorer.overview.OverviewResult
+   :members:
+
+.. autoclass:: soundexplorer.overview.ChannelOverview
+
+.. autofunction:: soundexplorer.overview.progressive_overview
+```

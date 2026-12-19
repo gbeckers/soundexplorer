@@ -8,6 +8,7 @@ from pathlib import Path
 from sound import Sound, WriteResult, open_sound
 
 from ._scan import Scan
+from .overview import OverviewJob
 
 
 class Source:
@@ -67,14 +68,15 @@ class _Worker(threading.Thread):
     def __init__(self) -> None:
         super().__init__(daemon=True, name="sound-browser-scan")
         self._wake = threading.Condition()
-        self._next: Scan | None = None
+        self._next: Scan | OverviewJob | None = None
         self._closing = False
         #: Why the last scan stopped, if it failed.
         self.error = ""
         self.start()
 
-    def submit(self, scan: Scan) -> None:
+    def submit(self, scan: Scan | OverviewJob) -> None:
         with self._wake:
+            self.error = ""
             self._next = scan
             self._wake.notify()
 
@@ -94,10 +96,11 @@ class _Worker(threading.Thread):
                 if self._closing or scan is None:
                     return
             try:
-                self.error = ""
                 scan.run(lambda: self._next is not None or self._closing)
             except Exception as e:  # anything a broken file can throw
-                self.error = str(e)
+                with self._wake:
+                    if self._next is None and not self._closing:
+                        self.error = str(e) or type(e).__name__
 
 
 class _Stopped(Exception):
