@@ -181,6 +181,35 @@ frequency range. The browser requests new data when the time range, width,
 channels, FFT window length or padding changes. It can reuse the same data
 for changes in frequency zoom, colour scale or mean versus maximum power.
 
+### Sampling the spectrogram grid
+
+With `sound.Spectrogram` available, `progressive_overview` uses the same
+fixed grid and linear power as `complete_overview`. If every column contains
+at most 64 grid centres, both providers run the same complete scan.
+
+Otherwise, each column's grid rows are divided into 32 consecutive groups
+whose sizes differ by at most one. A seeded generator selects one row
+uniformly from each group. Each round visits one group across the view.
+Repeating a request repeats the choices. Changing the view can change
+which rows are selected. Centres in gaps contribute nothing and are never
+replaced. The mean gives each contributing spectrum equal weight.
+
+When `Spectrogram.read_rows` is available, the browser requests up to 64
+selected rows at a time. It uses the returned samples for the oscillogram,
+excluding missing positions at boundaries. This saves a second audio read
+per window. The worker checks for cancellation between batches. Earlier
+versions with `Spectrogram` read the same grid rows individually.
+
+The sampled oscillogram uses the portion of each selected window inside
+its group, column and contiguous stretch of audio. The hop in the status
+line describes the underlying grid. The spacing between sampled windows
+varies. Use `status.sampled` to distinguish a sampled scan from a complete
+one, including after the last round.
+
+With `sound` 0.2.0 or a legacy window of fewer than four frames,
+`progressive_overview` retains the view-relative scanner. Its
+`status.hop_frames` is `None`.
+
 ### Scanning the complete spectrogram grid
 
 To include brief events that a sampled scan could skip, supply

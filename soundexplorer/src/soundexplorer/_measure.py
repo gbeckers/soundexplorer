@@ -1,8 +1,9 @@
 """What can be said of a selected part of a sound: its measurements.
 
-A selection is measured with a :class:`~soundexplorer._scan.Scan` of its own, in
-the same way as a picture is made: all of it is read if it is short, and a
-sample of it if it is long. Nothing here depends on Qt.
+A selection is measured with a :class:`~soundexplorer._scan.Scan` of its own,
+independently of the display grid. It retains selection-relative windows
+and local mean subtraction, sampling long selections. Nothing here depends
+on Qt.
 """
 
 from __future__ import annotations

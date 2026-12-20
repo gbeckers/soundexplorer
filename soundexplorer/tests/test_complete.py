@@ -5,7 +5,11 @@ import pytest
 
 import sound
 from sound import AudioFile, SegmentedSound
-from soundexplorer.overview import OverviewRequest, complete_overview
+from soundexplorer.overview import (
+    OverviewRequest,
+    complete_overview,
+    progressive_overview,
+)
 
 pytestmark = pytest.mark.skipif(
     not hasattr(sound, "Spectrogram"), reason="requires sound with Spectrogram"
@@ -137,3 +141,182 @@ def test_complete_reads_bounded_blocks_and_preserves_a_single_impulse():
         assert result.channels[0].high[0] == 1.5
         assert result.sample_count[0] == 48000
         assert result.count[0] == 3000
+
+
+@pytest.mark.parametrize("length", [64, 65])
+def test_progressive_short_view_uses_complete_grid_with_gaps(make_wav, length):
+    a = AudioFile(make_wav("a.wav", np.full(1200, 12000)))
+    b = AudioFile(make_wav("b.wav", np.full(1980, -4000)))
+    with SegmentedSound([a, b], [0, 2048], fill=-1) as src:
+        request = OverviewRequest(src, 16.25, 4000.5, 4, nfft=length, padding=2)
+        full = complete_overview(request)
+        auto = progressive_overview(request)
+        assert not auto.status().sampled
+        assert auto.status().hop_frames == 16
+        assert auto.run(lambda: False) and full.run(lambda: False)
+        result, expected = auto.result(), full.result()
+        np.testing.assert_array_equal(result.count, expected.count)
+        np.testing.assert_array_equal(result.sample_count, expected.sample_count)
+        for key in ("mean", "peak", "low", "high"):
+            np.testing.assert_array_equal(
+                getattr(result.channels[0], key), getattr(expected.channels[0], key)
+            )
+
+
+@pytest.mark.parametrize("length", [64, 65])
+def test_sampled_windows_are_distinct_grid_rows_and_match_direct_power(
+    make_wav, length, monkeypatch
+):
+    rng = np.random.default_rng(42)
+    data = rng.integers(-30000, 30000, (19000, 2))
+    with AudioFile(make_wav("both.wav", data)) as src:
+        r = OverviewRequest(src, 16.25, 18560.5, 7, (1, 0), length, 2)
+        spec = sound.Spectrogram(src, window_frames=length, padding=2)
+        direct = spec.read_frames(channels=r.channels)
+        power = direct.power
+        observed = []
+        method = (
+            "read_rows" if hasattr(sound.Spectrogram, "read_rows") else "read_frames"
+        )
+        original = getattr(sound.Spectrogram, method)
+
+        def record(self, *args, **kwargs):
+            block = original(self, *args, **kwargs)
+            observed.extend(block.centres)
+            return block
+
+        monkeypatch.setattr(sound.Spectrogram, method, record)
+        job = progressive_overview(r)
+        assert not observed
+        assert job.status().sampled and job.status().windows_per_column == 32
+        assert job.run(lambda: False)
+        assert job.status().done and job.status().progress == 1
+        result = job.result()
+        assert len(set(observed)) == len(observed) == 32 * r.width
+        selected = np.isin(direct.centres, observed)
+        for i, (left, right) in enumerate(zip(r.edges[:-1], r.edges[1:], strict=True)):
+            in_column = (direct.centres >= left) & (direct.centres < right)
+            rows = np.flatnonzero(selected & in_column)
+            assert result.count[i] == len(rows) == 32
+            # Each of the 32 disjoint groups contributes exactly once.
+            boundaries = (
+                np.arange(33) * in_column.sum() // 32 + np.flatnonzero(in_column)[0]
+            )
+            assert np.all((boundaries[:-1] <= rows) & (rows < boundaries[1:]))
+            for k, channel in enumerate(result.channels):
+                np.testing.assert_allclose(
+                    channel.mean[i], power[rows, :, k].mean(axis=0)
+                )
+                np.testing.assert_array_equal(
+                    channel.peak[i], power[rows, :, k].max(axis=0)
+                )
+        first = observed.copy()
+        observed.clear()
+        assert progressive_overview(r).run(lambda: False)
+        assert observed == first
+
+
+def test_sampling_threshold_and_native_dc_nyquist(make_wav):
+    samples = np.tile([192, 128], 5000)
+    with AudioFile(make_wav("codes.wav", samples, bits=8), dtype="native") as src:
+
+        def scan(rows):
+            return progressive_overview(
+                OverviewRequest(src, 1024, 1024 + 16 * rows, 1, nfft=64)
+            )
+
+        assert not scan(64).status().sampled
+        job = scan(65)
+        assert job.status().sampled
+        assert job.run(lambda: False)
+        channel = job.result().channels[0]
+        np.testing.assert_allclose(channel.mean[0, [0, -1]], [0.25**2, 0.25**2])
+        assert channel.low[0] == 0
+        assert channel.high[0] == 0.5
+        assert 0 < job.result().sample_count[0] <= 65 * 16
+
+
+def test_sampled_preview_cancels_without_mutating_previous_results(make_wav):
+    with AudioFile(make_wav("preview.wav", np.arange(200000) % 20000)) as src:
+        job = progressive_overview(OverviewRequest(src, 0, 200000, 100, nfft=64))
+        previews = []
+
+        def stop():
+            if job.status().ready and not previews:
+                snapshot = job.result()
+                previews.append((snapshot, snapshot.channels[0].mean.copy()))
+            return job.status().progress >= 2 / 32
+
+        assert not job.run(stop)
+        assert not job.status().done
+        preview, original = previews[0]
+        assert preview.visited.all() and np.all(preview.count == 1)
+        np.testing.assert_array_equal(preview.channels[0].mean, original)
+        assert np.all(job.result().count == 2)
+
+
+@pytest.mark.parametrize("length", [64, 65])
+def test_batched_overview_matches_individual_reads_across_gaps(
+    make_wav, monkeypatch, length
+):
+    if not hasattr(sound.Spectrogram, "read_rows"):
+        pytest.skip("requires sparse spectrogram reads")
+
+    rng = np.random.default_rng(42)
+
+    def segment(name, size):
+        # Strictly positive so artificial boundary zeros would affect minima.
+        data = rng.integers(1, 2**23, (size, 2))
+        return AudioFile(make_wav(name, data, bits=24), dtype="native")
+
+    with SegmentedSound(
+        [segment("a.wav", 4001), segment("b.wav", 7973)], [0, 8007]
+    ) as src:
+        request = OverviewRequest(src, 0.25, src.nframes - 0.25, 13, (1, 0), length, 2)
+        reads = 0
+        original = src._read
+
+        def counted(*args, **kwargs):
+            nonlocal reads
+            reads += 1
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(src, "_read", counted)
+        fast = progressive_overview(request)
+        assert fast.status().sampled and fast.run(lambda: False)
+        result = fast.result()
+        assert reads == result.count.sum()
+        assert np.any(result.count == 0) and np.any(result.count == 32)
+        monkeypatch.delattr(sound.Spectrogram, "read_rows")
+        fallback = progressive_overview(request)
+        assert fallback.run(lambda: False)
+        reference = fallback.result()
+        for key in ("count", "sample_count", "visited"):
+            np.testing.assert_array_equal(getattr(result, key), getattr(reference, key))
+        for actual, expected in zip(result.channels, reference.channels, strict=True):
+            assert (actual.low[result.sample_count > 0] > 0).all()
+            for key in ("low", "high", "mean", "peak"):
+                np.testing.assert_allclose(
+                    getattr(actual, key), getattr(expected, key), rtol=1e-13, atol=1e-15
+                )
+
+
+def test_sparse_scan_cancels_between_bounded_batches(monkeypatch):
+    if not hasattr(sound.Spectrogram, "read_rows"):
+        pytest.skip("requires sparse spectrogram reads")
+
+    batches = []
+    original = sound.Spectrogram.read_rows
+
+    def observe(self, rows, channels, *, return_samples):
+        assert return_samples
+        batches.append(len(rows))
+        return original(self, rows, channels, return_samples=return_samples)
+
+    monkeypatch.setattr(sound.Spectrogram, "read_rows", observe)
+    with sound.Silence(nframes=10**9, samplerate=48000) as src:
+        job = progressive_overview(OverviewRequest(src, 0, src.nframes, 129))
+        assert not job.run(lambda: len(batches) == 2)
+        assert batches == [64, 64]
+        assert not job.status().done
+        assert job.result().visited.sum() == 64

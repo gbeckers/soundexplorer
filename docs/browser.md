@@ -81,15 +81,18 @@ From top to bottom:
 ### How the picture is made
 
 Choose **Settings ▸ Spectrogram ▸ Overview** (Ctrl+,) to change how the
-browser scans a recording. **Progressive** is the default. It draws a coarse
-picture first and refines it while you leave the view in place. **Complete**
-works from left to right. The status line shows the method and progress.
+browser scans a recording. Both modes use the same grid of spectral
+windows. **Progressive**, the default, samples that grid for long views.
+It draws a coarse picture first and refines it while you leave the view
+in place. Zoom in until each pixel spans at most 64 window centres and
+Progressive automatically scans the complete grid. **Complete** always
+does this, working from left to right.
+
+The status line describes what the browser is actually computing.
 
 - **Sampled scan · up to 32 windows per pixel** means the browser inspects
-  a sample of the audio. Short sounds can fall between windows. Zoom in
-  before deciding that a sound is absent.
-- **Full scan** appears when Progressive uses closely spaced windows
-  across the visible interval.
+  a sample of the audio. The oscillogram also shows only sampled portions.
+  Short sounds can be missed. Zoom in or switch to Complete to check.
 - **Complete overview** uses every valid window on a grid anchored to the
   start of the Sound. The status line gives the spacing between centres
   (the hop) in frames. The oscillogram includes every defined sample.
@@ -98,6 +101,10 @@ works from left to right. The status line shows the method and progress.
 - **Processing 40%** refers to the work planned for this view. **Finished**
   means the final picture is on screen. A finished sampled scan can still
   miss sounds.
+
+With `sound` 0.2.0, only the older Progressive scanner is available.
+It places windows relative to the view and subtracts each window's mean.
+It reports **Full scan** when it no longer samples long intervals.
 
 The spectrogram reserves three colours outside its level scale. With
 **Pointer guides** enabled, the label explains why a level is unavailable.
@@ -109,7 +116,7 @@ The spectrogram reserves three colours outside its level scale. With
 | **no window** | Teal. The column contains audio but has no contributing window. |
 | **no window · showing centre at frame …** | At high zoom, the colour comes from the indicated nearby spectrum. |
 
-In Complete mode, zooming in can separate consecutive spectral centres by
+With the fixed grid, zooming in can separate consecutive spectral centres by
 many pixels. The browser draws each spectrum up to half a hop on either
 side, stopping at gaps. Only the column containing its centre reports a
 level. A view containing no centre shows no spectrum. Zoom out or choose a
@@ -281,6 +288,10 @@ measured and says what it is relative to, such as `67.3 dB re 20 µPa`, and
 the largest sample is given in the unit of the channel.
 For a long selection the measurements are made from a sample of it; the line
 then ends with `estimated from … % of it`.
+
+Selection measurements still use their own windows relative to the
+selection and subtract the mean of each window. Switching the display
+overview does not change those measurements.
 
 The text can be selected with the mouse and copied. The lines can be turned
 off in the settings (**Selection details**).
@@ -555,7 +566,7 @@ are kept between sessions. Each has a tooltip.
   the mean or the highest of what was read for that pixel. A pure
   tone centred on a frequency bin reads as its own level. The display
   uses a floor of −200 dB relative to full scale for zero power. Zoom in
-  until a full scan has finished for a closer look.
+  until the complete overview has finished for a closer look.
 
   For a [calibrated channel](#calibrated-channels) the level is that of what
   was measured, and the label says what it is relative to:

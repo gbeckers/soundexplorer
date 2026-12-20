@@ -3,13 +3,17 @@
 import numpy as np
 import pytest
 
+import sound as sound_library
 from sound import AudioFile, Extent, SegmentedSound
 from soundexplorer._scan import Scan
 from soundexplorer.overview import OverviewRequest, progressive_overview
 
 
 @pytest.mark.parametrize("width", [8, 200])
-def test_provider_preserves_scan_results_and_channel_order(make_wav, width):
+def test_legacy_provider_preserves_scan_results_and_channel_order(
+    make_wav, width, monkeypatch
+):
+    monkeypatch.delattr(sound_library, "Spectrogram", raising=False)
     rng = np.random.default_rng(42)
     samples = rng.integers(-30000, 30000, (48000, 2))
     with AudioFile(make_wav("both.wav", samples)) as sound:

@@ -84,14 +84,19 @@ def test_shows_a_file_from_beginning_to_end(window):
     view = window.panel.view
     assert window.windowTitle() == "rec.wav — Sound Browser"
     assert (view.start, view.stop) == (0.0, 96000.0)
-    assert view.scan.done and view.scan.exact
+    assert view.scan.status().done and not view.scan.status().sampled
     picture = view._picture
-    assert picture.image.width() == view.scan.width == view.width() - 62
+    assert picture.image.width() == view.overview_request.width == view.width() - 62
     assert picture.image.height() == 513
     assert brightest_row(view) == pytest.approx(3000 / 24000, abs=0.01)
     assert picture.amplitude == pytest.approx(0.49, abs=0.01)
+    quality = (
+        "Complete overview · hop 256 frames"
+        if view.scan.status().hop_frames
+        else "Full scan"
+    )
     assert window.panel.status.text().startswith(
-        "0:00:02.000 shown · 1.78 ms per pixel · Full scan · finished"
+        f"0:00:02.000 shown · 1.78 ms per pixel · {quality} · finished"
     )
     assert not window.grab().isNull()
 
@@ -182,11 +187,12 @@ def test_colormaps_and_fixed_levels(window):
     panel, view = window.panel, window.panel.view
     form = panel._levels_form
     assert form.isRowVisible(panel.db_range) and not form.isRowVisible(panel.db_high)
-    following = view._picture.pixels.copy()
+    measured = view._picture.available
+    following = view._picture.pixels[:, measured].copy()
 
     panel.colormap.setCurrentIndex(panel.colormap.findData("grey"))
     assert view.settings.colormap == "grey"
-    grey = view._picture.pixels
+    grey = view._picture.pixels[:, measured]
     assert (grey != following).any()
     assert ((grey >> 16 & 0xFF) == (grey & 0xFF)).all()
     # White is the lowest level: the tone is the darkest row.
@@ -199,7 +205,7 @@ def test_colormaps_and_fixed_levels(window):
     # The tone is 6 dB below full scale: between these levels it is all white,
     panel.db_high.setValue(20)
     panel.db_low.setValue(15)
-    assert (view._picture.pixels == 0xFFFFFFFF).all()
+    assert (view._picture.pixels[:, measured] == 0xFFFFFFFF).all()
     # and with the highest colour below it, it is black.
     panel.db_high.setValue(-10)
     assert panel.db_low.value() == -15  # stays under the highest
@@ -715,7 +721,9 @@ def test_zooming_and_moving_stay_within_the_recording(window):
     view.pan(5)
     assert (view.start, view.stop) == (48000.0, 96000.0)
     view.zoom(1e-9)
-    assert view.stop - view.start == pytest.approx(_MIN_SPAN * view.scan.width)
+    assert view.stop - view.start == pytest.approx(
+        _MIN_SPAN * view.overview_request.width
+    )
     assert view.finish()
     assert view._picture.start == view.start
     view.zoom(1e12)
@@ -1032,7 +1040,7 @@ def move_pointer(view, x, y):
 def test_guides_say_frequency_and_level_at_the_pointer(window, app):
     panel, view = window.panel, window.panel.view
     plot = view._plot_rect()
-    x, y = plot.center().x(), view._y_of(3000)
+    x, y = view._x_of(48128), view._y_of(3000)
     assert not view.settings.guides
     move_pointer(view, x, y)
     assert view._guides() is None
@@ -1046,9 +1054,9 @@ def test_guides_say_frequency_and_level_at_the_pointer(window, app):
     assert (at_x, at_y, lane) == (x, y, 0)
     assert text == f"3.00 kHz · {tone:.1f} dB" == "3.00 kHz · -6.2 dB"
     assert plot.contains(box)
-    assert view.level_at(48000, 3000, 0) == pytest.approx(tone, abs=0.05)
-    assert view.level_at(48000, 12000, 0) < -60  # where there is no sound
-    assert view.level_at(48000, 12000, 1) is None  # a channel that is not shown
+    assert view.level_at(48128, 3000, 0) == pytest.approx(tone, abs=0.05)
+    assert view.level_at(48128, 12000, 0) < -60  # where there is no sound
+    assert view.level_at(48128, 12000, 1) is None  # a channel that is not shown
     assert view.level_at(96001, 3000, 0) is None  # after the end
     app.processEvents()
     assert window.grab().toImage() != without
@@ -1069,7 +1077,7 @@ def test_guides_go_through_all_channels_and_measure_the_one_pointed_in(window, a
     panel.show_channels([0, 1])
     assert view.finish()
     panel.guides.setChecked(True)
-    x = view._plot_rect(1).center().x()
+    x = view._x_of(48128)
     move_pointer(view, x, view._y_of(12000, 1))  # the right channel: 12 kHz
     _, _, lane, _, text = view._guides()
     assert lane == 1 and text == "12.00 kHz · -6.2 dB"
@@ -1093,10 +1101,10 @@ def test_guides_give_a_calibrated_level_for_a_channel_with_scale_and_unit(app, w
     spl = 20 * np.log10(16000 / 32768 * 2 / np.sqrt(2) / 20e-6)
     calibration = view.calibration(0)
     assert calibration.reference == "20 µPa"
-    assert view.level_at(48000, 3000, 0) + calibration.offset == pytest.approx(
+    assert view.level_at(48128, 3000, 0) + calibration.offset == pytest.approx(
         spl, abs=0.05
     )
-    x = view._plot_rect(0).center().x()
+    x = view._x_of(48128)
     move_pointer(view, x, view._y_of(3000, 0))
     assert view._guides()[4] == f"3.00 kHz · {spl:.1f} dB re 20 µPa"
     assert view._guides()[4] == "3.00 kHz · 90.8 dB re 20 µPa"
@@ -1129,7 +1137,8 @@ def top_colour(view, channel):
 
     colors = _COLORMAPS[view.settings.colormap].colors
     index = {int(c): i for i, c in enumerate(colors)}
-    return max(index[int(c)] for c in np.unique(view._pictures[channel].pixels))
+    picture = view._pictures[channel]
+    return max(index[int(c)] for c in np.unique(picture.pixels[:, picture.available]))
 
 
 @pytest.fixture
@@ -2138,11 +2147,12 @@ def test_gap_and_intentional_silence_have_different_displays(app, make_wav, kind
                 assert view.level_at(72000, 3000, 0) is None
                 assert view._wave_label(0) == ""
             else:
-                assert not picture.gap.any() and picture.available.all()
+                assert not picture.gap.any() and picture.available.any()
                 assert np.all(
-                    picture.pixels == _COLORMAPS[view.settings.colormap].colors[0]
+                    picture.pixels[:, picture.available]
+                    == _COLORMAPS[view.settings.colormap].colors[0]
                 )
-                assert view.level_at(72000, 3000, 0) == pytest.approx(-200)
+                assert view.level_at(71936, 3000, 0) == pytest.approx(-200)
         finally:
             panel.release()
 
@@ -2287,9 +2297,11 @@ def test_overview_switch_and_restore(app, wav, tmp_path):
         assert restored.open(wav)
         assert restored.view.finish()
         assert restored.view.scan.status().hop_frames == 64
+        previous = restored.view.scan
         restored.overview.setCurrentText("Progressive")
         assert restored.view.finish()
-        assert restored.view.scan.status().hop_frames is None
+        assert restored.view.scan is not previous
+        assert restored.view.scan.status().hop_frames == 64
         assert store.value("overview") == "progressive"
     finally:
         restored.release()
@@ -2463,5 +2475,36 @@ def test_detail_native_codes(app, make_wav, bits):
             panel.show_sound(src)
             assert panel.view.finish()
             np.testing.assert_array_equal(panel.view._picture.samples, data / scale)
+        finally:
+            panel.release()
+
+
+def test_progressive_status_tracks_sampling_as_view_changes(app):
+    import sound
+
+    if not hasattr(sound, "Spectrogram"):
+        pytest.skip("requires sound with Spectrogram")
+
+    class Missing(sound.Sound):
+        def _read(self, start, stop, channels):
+            pytest.fail("read inside gap")
+
+    with Missing(
+        samplerate=48000, nframes=48000000, nchannels=1, dtype="float32", coverage=[]
+    ) as src:
+        panel = BrowserPanel()
+        try:
+            panel.show_sound(src)
+            view = panel.view
+            assert view.finish()
+            assert (
+                "Sampled scan · up to 32 windows per pixel · grid hop 256 frames"
+                in view.describe()
+            )
+            assert "Complete overview" not in view.describe()
+            view.set_view(0, 48000)
+            assert view.finish()
+            assert "Complete overview · hop 256 frames" in view.describe()
+            assert panel.overview.currentText() == "Progressive"
         finally:
             panel.release()

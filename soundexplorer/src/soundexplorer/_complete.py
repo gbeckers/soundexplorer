@@ -3,20 +3,29 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from collections.abc import Callable
+from dataclasses import replace
 from threading import Lock
 
 import numpy as np
 
 import sound
 
+from ._scan import _spread
 from .overview import ChannelOverview, OverviewRequest, OverviewResult, OverviewStatus
 
+_BUDGET = 32
+_BATCH = 64
 
-class CompleteJob:
-    """Process covered time in order, skipping even very long recording gaps."""
+# Power, waveform sample count, minimum and maximum for one selected row.
+_Window = tuple[np.ndarray, int, np.ndarray, np.ndarray]
 
-    def __init__(self, request: OverviewRequest) -> None:
+
+class GridJob:
+    """Pool either all fixed-grid spectra or a stratified sample of them."""
+
+    def __init__(self, request: OverviewRequest, *, progressive: bool) -> None:
         # Keep the default browser usable with sound 0.2.0.
         spectrogram = getattr(sound, "Spectrogram", None)
         if spectrogram is None:
@@ -28,9 +37,20 @@ class CompleteJob:
         )
         self._request = request
         self._edges = request.edges
+        hop = self._spec.grid.hop_frames
+        # First grid row at or beyond each fractional column boundary.
+        phase = (request.nfft % 2) * 0.5
+        self._rows = np.ceil((self._edges - phase) / hop).astype(np.int64)
+        sampled = progressive and bool(np.any(np.diff(self._rows) > 2 * _BUDGET))
         self._lock = Lock()
         self._status = OverviewStatus(
-            0, False, False, 0.0, False, hop_frames=self._spec.grid.hop_frames
+            version=0,
+            ready=False,
+            done=False,
+            progress=0.0,
+            sampled=sampled,
+            windows_per_column=_BUDGET if sampled else None,
+            hop_frames=hop,
         )
 
     def status(self) -> OverviewStatus:
@@ -39,7 +59,7 @@ class CompleteJob:
 
     def result(self) -> OverviewResult | None:
         with self._lock:
-            if not self._status.ready:
+            if not self._status.version:
                 return None
             count = self._count.copy()
             samples = self._samples.copy()
@@ -47,7 +67,7 @@ class CompleteJob:
             peak = self._peak.copy()
             low = self._low.copy()
             high = self._high.copy()
-            visited = self._edges[:-1] < self._through
+            visited = self._visited.copy()
 
         total /= np.maximum(count, 1)[:, None, None]
         low[samples == 0] = high[samples == 0] = 0
@@ -68,6 +88,13 @@ class CompleteJob:
         self._samples = np.zeros_like(self._count)
         self._low = np.full(shape, np.inf)
         self._high = np.full(shape, -np.inf)
+        self._visited = np.zeros(r.width, dtype=bool)
+        if self._status.sampled:
+            return self._sample(stop)
+        return self._complete(stop)
+
+    def _complete(self, stop: Callable[[], bool]) -> bool:
+        r = self._request
         hop = self._spec.grid.hop_frames
         step = 256 * hop
         missed = 0
@@ -115,7 +142,7 @@ class CompleteJob:
 
     def _publish(self, through: float, missed: int, done: bool = False) -> None:
         r = self._request
-        self._through = through
+        self._visited[: np.searchsorted(self._edges, through)] = True
         self._status = OverviewStatus(
             version=self._status.version + 1,
             ready=True,
@@ -125,6 +152,111 @@ class CompleteJob:
             hop_frames=self._spec.grid.hop_frames,
             missed_extents=missed,
         )
+
+    def _sample(self, stop: Callable[[], bool]) -> bool:
+        """Visit one disjoint group of grid rows per column in each round."""
+        r = self._request
+        hop = self._spec.grid.hop_frames
+        rng = np.random.default_rng(0)
+        sizes = np.diff(self._rows)
+        columns = np.arange(r.width)
+        # Distribute the first preview across the view even on slow media.
+        interleaved = np.concatenate([columns[i::8] for i in _spread(8)])
+        edges = np.ceil(self._edges).astype(np.int64)
+        for turn, stratum in enumerate(_spread(_BUDGET)):
+            first = self._rows[:-1] + sizes * stratum // _BUDGET
+            end = self._rows[:-1] + sizes * (stratum + 1) // _BUDGET
+            rows = rng.integers(first, end)
+            # Disjoint waveform intervals avoid counting overlapping samples
+            # twice. The outermost intervals end at the actual column edges.
+            starts = first * hop if stratum else edges[:-1]
+            stops = end * hop if stratum + 1 < _BUDGET else edges[1:]
+            order = columns if turn else interleaved
+            for offset in range(0, r.width, _BATCH):
+                batch = np.sort(order[offset : offset + _BATCH])
+                if stop():
+                    return False
+                updates = self._sample_batch(batch, rows, starts, stops)
+                if stop():
+                    return False
+                with self._lock:
+                    for col, (power, n, low, high) in updates:
+                        self._count[col] += 1
+                        self._total[col] += power
+                        self._peak[col] = np.maximum(self._peak[col], power)
+                        if n:
+                            self._samples[col] += n
+                            self._low[col] = np.minimum(self._low[col], low)
+                            self._high[col] = np.maximum(self._high[col], high)
+                    self._visited[batch] = True
+                    completed = offset + len(batch)
+                    self._status = replace(
+                        self._status,
+                        version=self._status.version + 1,
+                        ready=turn > 0 or completed == r.width,
+                        done=turn + 1 == _BUDGET and completed == r.width,
+                        progress=(turn + completed / r.width) / _BUDGET,
+                    )
+        return True
+
+    def _sample_batch(
+        self, batch: np.ndarray, rows: np.ndarray, starts: np.ndarray, stops: np.ndarray
+    ) -> list[tuple[int, _Window]]:
+        """Gather spectra and waveform extrema without reading the audio twice."""
+        updates: list[tuple[int, _Window]] = []
+        if not hasattr(self._spec, "read_rows"):
+            # Earlier fixed-grid versions only accept audio frame intervals.
+            hop = self._spec.grid.hop_frames
+            for col in batch:
+                window = self._sample_window(
+                    int(rows[col]) * hop, int(starts[col]), int(stops[col])
+                )
+                if window is not None:
+                    updates.append((int(col), window))
+            return updates
+
+        block = self._spec.read_rows(
+            rows[batch], self._request.channels, return_samples=True
+        )
+        power = block.power
+        # Samples are already in amplitude units. Restrict each waveform
+        # to its stratum, excluding NaNs marking boundary extension.
+        left = np.maximum(0, starts[batch] - block.starts)
+        right = np.minimum(self._request.nfft, stops[batch] - block.starts)
+        for i in np.flatnonzero(block.valid):
+            samples = block.samples[i, left[i] : right[i]]
+            if block.partial[i]:
+                # All selected channels share the same coverage.
+                samples = samples[np.isfinite(samples[:, 0])]
+            if len(samples):
+                low, high = samples.min(axis=0), samples.max(axis=0)
+            else:
+                low = high = np.empty(0)
+            updates.append((int(batch[i]), (power[i], len(samples), low, high)))
+        return updates
+
+    def _sample_window(self, anchor: int, lo: int, hi: int) -> _Window | None:
+        """Read a single row and its waveform on older versions of sound."""
+        r = self._request
+        coverage = r.coverage
+        i = bisect_right(coverage, anchor, key=lambda e: e.stop)
+        if i == len(coverage) or coverage[i].start > anchor:
+            return None
+        # One integer frame selects exactly one grid centre for either parity.
+        block = self._spec.read_frames(anchor, 1, r.channels)
+        power = block.power[0]
+        start = int(block.starts[0])
+        lo = max(lo, start, coverage[i].start)
+        hi = min(hi, start + r.nfft, coverage[i].stop)
+        if lo >= hi:
+            # An odd-length window can have its half-frame centre inside
+            # the view while the integer anchor lies just outside.
+            return power, 0, np.empty(0), np.empty(0)
+        samples = r.sound.read_frames(lo, hi - lo, r.channels)
+        low = samples.min(axis=0).astype(np.float64)
+        high = samples.max(axis=0).astype(np.float64)
+        self._normalize(low, high)
+        return power, hi - lo, low, high
 
     def _waveform(
         self, first: int, last: int
@@ -141,11 +273,14 @@ class CompleteJob:
         indices = boundaries[cols] - first
         lows = np.minimum.reduceat(samples, indices, axis=0).astype(np.float64)
         highs = np.maximum.reduceat(samples, indices, axis=0).astype(np.float64)
-        fmt = r.sound.sample_format
+        self._normalize(lows, highs)
+        return cols, sizes[cols], lows, highs
+
+    def _normalize(self, lows: np.ndarray, highs: np.ndarray) -> None:
+        fmt = self._request.sound.sample_format
         if fmt.kind == "pcm":
             scale = 2 ** (fmt.bits - 1)
             for values in (lows, highs):
                 if fmt.unsigned:
                     values -= scale
                 values /= scale
-        return cols, sizes[cols], lows, highs

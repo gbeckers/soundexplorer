@@ -14,6 +14,7 @@ from typing import Protocol
 
 import numpy as np
 
+import sound
 from sound import Extent, Sound
 
 from ._scan import Scan
@@ -108,6 +109,7 @@ class OverviewStatus:
     progress: float
     sampled: bool
     windows_per_column: int | None = None
+    #: Underlying grid spacing, including when only some rows are sampled.
     hop_frames: int | None = None
     #: Visible portions of defined extents with no spectral centre.
     missed_extents: int = 0
@@ -180,7 +182,7 @@ class OverviewJob(Protocol):
 OverviewProvider = Callable[[OverviewRequest], OverviewJob]
 
 
-class _ProgressiveJob(Scan):
+class _LegacyJob(Scan):
     def status(self) -> OverviewStatus:
         with self._lock:
             return OverviewStatus(
@@ -202,8 +204,16 @@ class _ProgressiveJob(Scan):
 
 
 def progressive_overview(request: OverviewRequest) -> OverviewJob:
-    """Prepare the browser's default progressive scan, without reading audio."""
-    return _ProgressiveJob(
+    """Use the complete grid at close zoom and sample it for long views.
+
+    With sound 0.2.0 or a legacy window shorter than four frames, retain
+    the earlier view-relative scanner.
+    """
+    if hasattr(sound, "Spectrogram") and request.nfft >= 4:
+        from ._complete import GridJob
+
+        return GridJob(request, progressive=True)
+    return _LegacyJob(
         request.sound,
         request.start,
         request.stop,
@@ -220,6 +230,6 @@ def complete_overview(request: OverviewRequest) -> OverviewJob:
     Requires a version of sound providing Spectrogram. The window length
     is request.nfft (at least four frames), with the default quarter-window hop.
     """
-    from ._complete import CompleteJob
+    from ._complete import GridJob
 
-    return CompleteJob(request)
+    return GridJob(request, progressive=False)
