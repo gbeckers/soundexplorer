@@ -21,6 +21,27 @@ with open_sound("night.wav") as recording:
         print(event.start, event.stop)  # frame indices
 ```
 
+## Analysis episodes
+
+Use `Episode` to keep a target interval and its surrounding audio together.
+The example keeps up to 480 frames on each side and copies the excerpt
+into memory before closing the recording.
+
+```python
+from sound import open_sound
+from soundlab import Episode
+
+with open_sound("night.wav") as recording:
+    call = Episode.from_recording(recording, 12000, 18000, margin=480).materialize()
+
+if call.target_complete:
+    samples = call.target.read_frames()
+```
+
+Episodes require a version of `sound` with `Sound.slice_frames()` and
+`Sound.materialize()`. These are available in the development checkout
+and absent from the 0.2.0 release. See the [episode guide](../docs/episodes.md).
+
 ## Optional desktop application
 
 The library runs without Qt. Install the `gui` extra to open

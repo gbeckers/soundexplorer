@@ -33,6 +33,7 @@ from ._edges import (
     split,
     split_into,
 )
+from ._episode import Episode, EpisodeOrigin
 from ._snapsettings import SnapSettings
 
 __all__ = [
@@ -40,6 +41,8 @@ __all__ = [
     "BoundaryInfo",
     "Box",
     "Edges",
+    "Episode",
+    "EpisodeOrigin",
     "SnapSettings",
     "band_level",
     "boundary_info",
