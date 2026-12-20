@@ -22,6 +22,11 @@ source coordinates.
    :members:
 
 .. autoclass:: soundlab.EpisodeOrigin
+
+.. autoclass:: soundlab.Analysis
+   :members:
+
+.. autoclass:: soundlab.AnalysisSettings
 ```
 
 ## Finding edges

@@ -12,6 +12,7 @@ of the background its edges were found with, so that what was done stays
 known.
 """
 
+from ._analysis import Analysis, AnalysisSettings
 from ._boundaries import (
     Background,
     BoundaryInfo,
@@ -37,6 +38,8 @@ from ._episode import Episode, EpisodeOrigin
 from ._snapsettings import SnapSettings
 
 __all__ = [
+    "Analysis",
+    "AnalysisSettings",
     "Background",
     "BoundaryInfo",
     "Box",

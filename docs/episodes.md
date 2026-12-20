@@ -102,3 +102,53 @@ Completeness describes the audio actually present in the episode. If a
 method requires a minimum number of surrounding frames, check
 `left_margin` and `right_margin` separately. The episode itself neither
 pads short margins nor decides whether a particular measurement is valid.
+
+## Analyse an episode
+
+Use `Analysis` to share samples across calculations. Continuing with the
+sine wave in [Choose a target](#choose-a-target), request the wider interval
+first if you need both arrays.
+
+```python
+from soundlab import Analysis
+
+analysis = Analysis(episode)
+context = analysis.waveform_with_margins
+target = analysis.waveform
+
+assert context.shape == (6000, 1)
+assert target.shape == (4800, 1)
+assert np.shares_memory(target, context)
+assert target is analysis.waveform
+```
+
+Construction reads no samples. Asking for the target first reads only
+that interval. A later request for context then reads the entire episode
+separately. Without margins both properties return the same array.
+`Analysis(recording)` uses the entire recording as its target, so select
+an episode first for long recordings.
+
+Both arrays contain **uncalibrated float64 amplitudes** in the original
+channel order. For integer PCM with `bits` meaningful bits, the amplitude
+is `(code - zero) / 2**(bits - 1)`, where `zero` is 128 for unsigned PCM8
+and 0 otherwise. Floating samples retain their values, including values
+outside ±1, infinities and NaNs. Converting to float64 cannot recover
+precision already lost during decoding. No mean subtraction, filtering
+or level adjustment is applied.
+
+Each request checks coverage over its own interval. Missing frames raise
+`ValueError` even with a numeric gap fill. A gap confined to a margin
+therefore allows `waveform` but prevents `waveform_with_margins`.
+Scheduled silence counts as audio. Coverage alone makes no guarantee
+about finite values or signal quality.
+
+Treat cached arrays as read-only. Use `target.copy()` for editing.
+`analysis.clear_cache()` releases the analysis's references to results.
+Arrays held by the caller remain usable. A failed computation can be
+retried and leaves earlier results in place. Keep borrowed sources open
+and unchanged, or use `Analysis(episode.materialize())` before closing them.
+
+Each analysis has its own cache and immutable `AnalysisSettings`.
+Waveforms have no adjustable settings. Calling
+`analysis.with_settings(settings)` creates a fresh analysis of the same
+episode. Use a separate analysis per worker.
