@@ -29,14 +29,19 @@ into memory before closing the recording.
 
 ```python
 from sound import open_sound
-from soundlab import Episode
+from soundlab import Analysis, Episode
 
 with open_sound("night.wav") as recording:
     call = Episode.from_recording(recording, 12000, 18000, margin=480).materialize()
 
 if call.target_complete:
-    samples = call.target.read_frames()
+    analysis = Analysis(call)
+    samples = analysis.waveform  # target only, shaped (frames, channels)
 ```
+
+`Analysis` caches read-only float64 amplitudes on demand. Use
+`analysis.waveform_with_margins` for the whole excerpt. Both properties
+require complete coverage of the requested interval.
 
 Episodes require a version of `sound` with `Sound.slice_frames()` and
 `Sound.materialize()`. These are available in the development checkout
