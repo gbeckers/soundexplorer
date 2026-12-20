@@ -47,6 +47,11 @@ Episodes require a version of `sound` with `Sound.slice_frames()` and
 `Sound.materialize()`. These are available in the development checkout
 and absent from the 0.2.0 release. See the [episode guide](../docs/episodes.md).
 
+Use `analysis.spectrogram`, `analysis.spectrum` and `analysis.peak_frequency`
+for the target's time-frequency distribution, mean spectrum and peak
+contour. The [analytical spectrogram guide](../docs/representations.md)
+also shows how to use the standalone functions with NumPy arrays.
+
 ## Numerical features
 
 Use [`soundlab.features`](../docs/features.md) to measure spectral entropy

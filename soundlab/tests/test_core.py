@@ -24,6 +24,8 @@ sys.path.insert(0, sys.argv[1])
 sys.meta_path.insert(0, NoGui())
 import soundlab
 from soundlab.features import spectral_entropy
+from soundlab.representations import spectrogram
+assert spectrogram(np.zeros(480), 48000).psd.shape == (1, 513, 1)
 assert spectral_entropy([1, 1]) == 1
 
 settings = soundlab.SnapSettings()

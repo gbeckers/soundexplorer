@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Hashable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Self, TypeVar, cast
 
 import numpy as np
@@ -12,6 +12,15 @@ from numpy.typing import NDArray
 from sound import Sound
 
 from ._episode import Episode
+from .representations import (
+    Contour,
+    Spectrogram,
+    SpectrogramGrid,
+    SpectrogramSettings,
+    Spectrum,
+)
+from .representations.contour import _band, _peaks
+from .representations.spectrogram import _transform
 
 _Inputs = TypeVar("_Inputs", bound=Hashable)
 _Result = TypeVar("_Result")
@@ -19,7 +28,13 @@ _Result = TypeVar("_Result")
 
 @dataclass(frozen=True)
 class AnalysisSettings:
-    """Immutable defaults for an analysis. Waveforms have no adjustable settings."""
+    """Immutable defaults for the target spectrogram and its derived representations."""
+
+    spectrogram: SpectrogramSettings = field(default_factory=SpectrogramSettings)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.spectrogram, SpectrogramSettings):
+            raise TypeError("spectrogram must be SpectrogramSettings")
 
 
 @dataclass(frozen=True, eq=False, init=False)
@@ -86,6 +101,52 @@ class Analysis:
         if self.episode.nframes == self.episode.sound.nframes:
             return self.waveform
         return self._cached(_waveform, True)
+
+    @property
+    def spectrogram(self) -> Spectrogram:
+        """One-sided PSD of complete windows inside the target."""
+        return self.get_spectrogram(self.settings.spectrogram)
+
+    @property
+    def spectrogram_unpadded(self) -> Spectrogram:
+        """Use the default window and hop with no FFT padding."""
+        return self.get_spectrogram(
+            replace(self.settings.spectrogram, max_bin_spacing=None)
+        )
+
+    def get_spectrogram(self, settings: SpectrogramSettings) -> Spectrogram:
+        """Reuse results with identical resolved settings at the target rate."""
+        grid = settings.resolve(self.episode.samplerate)
+        return self._cached(_spectrogram, grid)
+
+    @property
+    def spectrum(self) -> Spectrum:
+        """Time average of the default target PSD."""
+        return self._cached(_spectrum, self.spectrogram)
+
+    @property
+    def peak_frequency(self) -> Contour:
+        """Strongest bin in Hz across the full default spectrogram."""
+        return self.get_peak_frequency()
+
+    def get_peak_frequency(
+        self, *, low: float | None = None, high: float | None = None
+    ) -> Contour:
+        """Find peaks within inclusive frequency bounds in Hz using the default PSD."""
+        spg = self.spectrogram
+        return self._cached(_peak_frequency, _band(spg, low, high))
+
+
+def _spectrogram(analysis: Analysis, grid: SpectrogramGrid) -> Spectrogram:
+    return _transform(analysis.waveform, grid)
+
+
+def _spectrum(analysis: Analysis, spg: Spectrogram) -> Spectrum:
+    return spg.mean_spectrum()
+
+
+def _peak_frequency(analysis: Analysis, band: tuple[int, int]) -> Contour:
+    return _peaks(analysis.spectrogram, *band)
 
 
 def _waveform(analysis: Analysis, with_margins: bool) -> NDArray[np.float64]:

@@ -36,6 +36,13 @@ from ._edges import (
 )
 from ._episode import Episode, EpisodeOrigin
 from ._snapsettings import SnapSettings
+from .representations import (
+    Contour,
+    Spectrogram,
+    SpectrogramGrid,
+    SpectrogramSettings,
+    Spectrum,
+)
 
 __all__ = [
     "Analysis",
@@ -43,10 +50,15 @@ __all__ = [
     "Background",
     "BoundaryInfo",
     "Box",
+    "Contour",
     "Edges",
     "Episode",
     "EpisodeOrigin",
     "SnapSettings",
+    "Spectrogram",
+    "SpectrogramGrid",
+    "SpectrogramSettings",
+    "Spectrum",
     "band_level",
     "boundary_info",
     "find_again",

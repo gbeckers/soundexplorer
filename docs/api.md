@@ -29,6 +29,29 @@ source coordinates.
 .. autoclass:: soundlab.AnalysisSettings
 ```
 
+## Analytical representations
+
+See [Analytical spectrograms and peak frequencies](representations.md).
+
+```{eval-rst}
+.. autoclass:: soundlab.SpectrogramSettings
+   :members:
+
+.. autoclass:: soundlab.SpectrogramGrid
+   :members:
+
+.. autofunction:: soundlab.representations.spectrogram
+
+.. autoclass:: soundlab.Spectrogram
+   :members:
+
+.. autoclass:: soundlab.Spectrum
+
+.. autofunction:: soundlab.representations.peak_frequency
+
+.. autoclass:: soundlab.Contour
+```
+
 ## Numerical features
 
 See [Measuring spectra and contours](features.md) for definitions and examples.
