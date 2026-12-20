@@ -50,6 +50,7 @@ inspector
 
 lab
 episodes
+features
 boundaries
 ```
 

@@ -23,6 +23,8 @@ class NoGui:
 sys.path.insert(0, sys.argv[1])
 sys.meta_path.insert(0, NoGui())
 import soundlab
+from soundlab.features import spectral_entropy
+assert spectral_entropy([1, 1]) == 1
 
 settings = soundlab.SnapSettings()
 levels = soundlab.band_level(np.zeros(settings.window), None, None, window=settings.window)

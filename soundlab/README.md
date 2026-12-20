@@ -47,6 +47,12 @@ Episodes require a version of `sound` with `Sound.slice_frames()` and
 `Sound.materialize()`. These are available in the development checkout
 and absent from the 0.2.0 release. See the [episode guide](../docs/episodes.md).
 
+## Numerical features
+
+Use [`soundlab.features`](../docs/features.md) to measure spectral entropy
+and flatness, summarize weighted distributions or describe changes in a
+frequency contour. These functions accept arrays directly.
+
 ## Optional desktop application
 
 The library runs without Qt. Install the `gui` extra to open

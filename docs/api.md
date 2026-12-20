@@ -29,6 +29,26 @@ source coordinates.
 .. autoclass:: soundlab.AnalysisSettings
 ```
 
+## Numerical features
+
+See [Measuring spectra and contours](features.md) for definitions and examples.
+
+```{eval-rst}
+.. autofunction:: soundlab.features.spectral_entropy
+
+.. autofunction:: soundlab.features.spectral_flatness
+
+.. autofunction:: soundlab.features.weighted_moments
+
+.. autoclass:: soundlab.features.WeightedMoments
+
+.. autofunction:: soundlab.features.weighted_quantiles
+
+.. autofunction:: soundlab.features.contour_statistics
+
+.. autoclass:: soundlab.features.ContourStatistics
+```
+
 ## Finding edges
 
 Imported from `soundlab`. It is in development: what it finds and its
