@@ -12,6 +12,18 @@ same for a recording that is already open.
 .. autofunction:: soundexplorer.browse
 ```
 
+## Analysis episodes
+
+See [Analysis episodes](episodes.md) for examples of extraction, margins and
+source coordinates.
+
+```{eval-rst}
+.. autoclass:: soundlab.Episode
+   :members:
+
+.. autoclass:: soundlab.EpisodeOrigin
+```
+
 ## Finding edges
 
 Imported from `soundlab`. It is in development: what it finds and its

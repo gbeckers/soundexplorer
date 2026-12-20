@@ -49,6 +49,7 @@ inspector
 :maxdepth: 2
 
 lab
+episodes
 boundaries
 ```
 
