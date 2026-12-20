@@ -106,6 +106,11 @@ With `sound` 0.2.0, only the older Progressive scanner is available.
 It places windows relative to the view and subtracts each window's mean.
 It reports **Full scan** when it no longer samples long intervals.
 
+Embedded browsers can also show **Cached overview** or **Cached sampled
+scan**. These views use summaries previously prepared by the host
+application. A brief event can appear in a neighbouring column because
+the stored and displayed columns have different boundaries.
+
 The spectrogram reserves three colours outside its level scale. With
 **Pointer guides** enabled, the label explains why a level is unavailable.
 

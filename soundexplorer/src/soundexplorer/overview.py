@@ -113,6 +113,8 @@ class OverviewStatus:
     hop_frames: int | None = None
     #: Visible portions of defined extents with no spectral centre.
     missed_extents: int = 0
+    #: True when drawing precomputed summaries. Independent of sampling.
+    cached: bool = False
 
 
 @dataclass(frozen=True, eq=False)
@@ -134,8 +136,10 @@ class ChannelOverview:
 class OverviewResult:
     """A stable snapshot in request channel order, with shared column counts.
 
-    Count is the number of contributing windows. Visited records whether a
-    column has been inspected. Neither quantity determines whether audio
+    Count gives the number of contributing windows. Providers that only
+    know availability can supply a boolean mask instead, with True for a
+    populated column. The same applies to sample_count. Visited records
+    whether a column has been inspected. Neither quantity determines whether audio
     exists there. Consult the request's coverage for that. Providers must
     leave published arrays unchanged as computation continues.
     """

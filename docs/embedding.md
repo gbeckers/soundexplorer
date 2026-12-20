@@ -247,6 +247,28 @@ audio read per block. The scan progresses from left to right, skips gaps
 and keeps only block data and display summaries in memory. Long recordings
 can take considerable time to scan again after a pan or zoom.
 
+### Displaying cached columns
+
+A host can supply an existing overview cache through the same provider
+interface. Set `OverviewStatus.cached=True` for views drawn from stored
+summaries. The browser labels them **Cached overview** or **Cached sampled
+scan** according to `sampled`. Report the actual source for each request.
+A host can delegate finer views to `progressive_overview`.
+
+Check that the cache belongs to the recording and matches the requested
+channels, frequency bins, time grid and coverage. If a cache stores
+decibels of power, convert them back to linear power before supplying the
+mean and maximum. Preserve recorded silence as zero power. A column with
+no contributing data must be marked unavailable.
+
+If exact counts were discarded during pooling, pass boolean arrays for
+`count` and `sample_count`. True means the corresponding spectrum or
+waveform is available. The two masks may differ. The browser still uses
+the Sound's coverage to distinguish gaps. Keep cache ownership in the
+host and release memory maps only after the panel has stopped its reader.
+A cached column can straddle a displayed boundary. Use the original Sound
+for precise selections, playback and measurements.
+
 ### Implementing a provider
 
 1. The browser calls the provider on the GUI thread. Return a fresh job

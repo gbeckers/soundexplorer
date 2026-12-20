@@ -596,7 +596,11 @@ class SpectrogramView(QWidget):
         status = self.scan.status()
         windows = status.windows_per_column
         quality = "Sampled scan" if status.sampled else "Full scan"
-        if status.hop_frames is not None and not status.sampled:
+        if status.cached:
+            quality = "Cached sampled scan" if status.sampled else "Cached overview"
+            if status.hop_frames is not None and not status.sampled:
+                quality += f" · grid hop {status.hop_frames} frames"
+        elif status.hop_frames is not None and not status.sampled:
             quality = f"Complete overview · hop {status.hop_frames} frames"
         if status.missed_extents:
             quality += f" · visible extents without a window: {status.missed_extents}"

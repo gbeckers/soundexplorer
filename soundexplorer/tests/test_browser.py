@@ -2508,3 +2508,36 @@ def test_progressive_status_tracks_sampling_as_view_changes(app):
             assert panel.overview.currentText() == "Progressive"
         finally:
             panel.release()
+
+
+@pytest.mark.parametrize("sampled", [False, True])
+def test_cached_overview_reports_source_and_independent_availability(app, wav, sampled):
+    class Cached(_ConstantOverview):
+        def status(self):
+            return dataclasses.replace(
+                super().status(), sampled=sampled, cached=True, hop_frames=256
+            )
+
+        def run(self, stop):
+            if not super().run(stop):
+                return False
+            spectrum = self.picture.visited.copy()
+            waveform = spectrum.copy()
+            spectrum[1] = False
+            waveform[2] = False
+            self.picture = dataclasses.replace(
+                self.picture, count=spectrum, sample_count=waveform
+            )
+            return True
+
+    panel = BrowserPanel(overview_provider=Cached)
+    try:
+        assert panel.open(wav) and panel.view.finish()
+        expected = "Cached sampled scan" if sampled else "Cached overview"
+        assert expected in panel.view.describe()
+        assert "Complete overview" not in panel.view.describe()
+        picture = panel.view._picture
+        assert picture.available[:3].tolist() == [True, False, True]
+        assert picture.waveform_available[:3].tolist() == [True, True, False]
+    finally:
+        panel.release()
