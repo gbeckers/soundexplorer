@@ -163,6 +163,14 @@ These programs were part of the [sound](https://github.com/gbeckers/sound) repos
 `e297bae` (December 2026), as the packages `soundgui`, later `soundexplorer`
 and `soundlab`. Their earlier history is there.
 
+## Use of AI in development
+
+`soundlab` and `soundexplorer` are developed by Gabriël Beckers with AI assistance, 
+disclosed in commit messages when used. Code changes are requested by the human 
+maintainer and committed only after review of the diffs, manual testing, and approval.
+[AGENTS.md](https://github.com/gbeckers/sound/blob/main/AGENTS.md) defines the rules for AI assistance. The maintainer
+retains responsibility for the code and scientific decisions.
+
 ## License
 
 BSD 3-clause; see [LICENSE](LICENSE).
