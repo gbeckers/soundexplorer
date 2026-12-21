@@ -3,27 +3,24 @@
 import numpy as np
 import pytest
 
-import sound as sound_library
 from sound import AudioFile, Extent, SegmentedSound
 from soundexplorer._scan import Scan
 from soundexplorer.overview import OverviewRequest, progressive_overview
 
 
 @pytest.mark.parametrize("width", [8, 200])
-def test_legacy_provider_preserves_scan_results_and_channel_order(
-    make_wav, width, monkeypatch
-):
-    monkeypatch.delattr(sound_library, "Spectrogram", raising=False)
+@pytest.mark.parametrize("length", [2, 3])
+def test_short_windows_preserve_scan_results_and_channel_order(make_wav, width, length):
     rng = np.random.default_rng(42)
     samples = rng.integers(-30000, 30000, (48000, 2))
     with AudioFile(make_wav("both.wav", samples)) as sound:
-        settings = dict(channels=(1, 0), nfft=64, padding=2)
-        request = OverviewRequest(sound, 100.25, 47000.75, width, **settings)
-        reference = Scan(sound, 100.25, 47000.75, width, **settings)
+        settings = dict(channels=(1, 0), nfft=length, padding=2)
+        request = OverviewRequest(sound, 100.25, 4100.75, width, **settings)
+        reference = Scan(sound, 100.25, 4100.75, width, **settings)
         job = progressive_overview(request)
         assert not job.status().done and job.status().progress == 0
-        assert request.edges[[0, -1]].tolist() == [100.25, 47000.75]
-        assert request.frequencies[[0, 1, -1]].tolist() == [0, 375, 24000]
+        assert request.edges[[0, -1]].tolist() == [100.25, 4100.75]
+        assert request.frequencies[[0, 1, -1]].tolist() == [0, 24000 / length, 24000]
         assert job.run(lambda: False) and reference.run()
         status = job.status()
         assert status.done and status.ready and status.progress == 1

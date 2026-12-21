@@ -11,10 +11,6 @@ from soundexplorer.overview import (
     progressive_overview,
 )
 
-pytestmark = pytest.mark.skipif(
-    not hasattr(sound, "Spectrogram"), reason="requires sound with Spectrogram"
-)
-
 
 @pytest.mark.parametrize("length", [64, 65])
 def test_complete_matches_direct_reads_across_blocks(make_wav, length):
@@ -175,17 +171,14 @@ def test_sampled_windows_are_distinct_grid_rows_and_match_direct_power(
         direct = spec.read_frames(channels=r.channels)
         power = direct.power
         observed = []
-        method = (
-            "read_rows" if hasattr(sound.Spectrogram, "read_rows") else "read_frames"
-        )
-        original = getattr(sound.Spectrogram, method)
+        original = sound.Spectrogram.read_rows
 
         def record(self, *args, **kwargs):
             block = original(self, *args, **kwargs)
             observed.extend(block.centres)
             return block
 
-        monkeypatch.setattr(sound.Spectrogram, method, record)
+        monkeypatch.setattr(sound.Spectrogram, "read_rows", record)
         job = progressive_overview(r)
         assert not observed
         assert job.status().sampled and job.status().windows_per_column == 32
@@ -259,9 +252,6 @@ def test_sampled_preview_cancels_without_mutating_previous_results(make_wav):
 def test_batched_overview_matches_individual_reads_across_gaps(
     make_wav, monkeypatch, length
 ):
-    if not hasattr(sound.Spectrogram, "read_rows"):
-        pytest.skip("requires sparse spectrogram reads")
-
     rng = np.random.default_rng(42)
 
     def segment(name, size):
@@ -287,10 +277,30 @@ def test_batched_overview_matches_individual_reads_across_gaps(
         result = fast.result()
         assert reads == result.count.sum()
         assert np.any(result.count == 0) and np.any(result.count == 32)
-        monkeypatch.delattr(sound.Spectrogram, "read_rows")
-        fallback = progressive_overview(request)
-        assert fallback.run(lambda: False)
-        reference = fallback.result()
+
+        # Independently read each selected spectrum and the actual PCM samples
+        # in its stratum, clipping at the contiguous extent around the centre.
+        spec = sound.Spectrogram(src, window_frames=length, padding=2)
+
+        def individual(batch, rows, starts, stops):
+            updates = []
+            for col in batch:
+                anchor = int(rows[col]) * spec.grid.hop_frames
+                block = spec.read_frames(anchor, 1, request.channels)
+                if not block.valid[0]:
+                    continue
+                extent = next(e for e in src.coverage if e.start <= anchor < e.stop)
+                lo = max(starts[col], block.starts[0], extent.start)
+                hi = min(stops[col], block.starts[0] + length, extent.stop)
+                samples = src.read_frames(lo, hi - lo, request.channels) / 2**23
+                low, high = samples.min(axis=0), samples.max(axis=0)
+                updates.append((col, (block.power[0], len(samples), low, high)))
+            return updates
+
+        slow = progressive_overview(request)
+        monkeypatch.setattr(slow, "_sample_batch", individual)
+        assert slow.run(lambda: False)
+        reference = slow.result()
         for key in ("count", "sample_count", "visited"):
             np.testing.assert_array_equal(getattr(result, key), getattr(reference, key))
         for actual, expected in zip(result.channels, reference.channels, strict=True):
@@ -302,9 +312,6 @@ def test_batched_overview_matches_individual_reads_across_gaps(
 
 
 def test_sparse_scan_cancels_between_bounded_batches(monkeypatch):
-    if not hasattr(sound.Spectrogram, "read_rows"):
-        pytest.skip("requires sparse spectrogram reads")
-
     batches = []
     original = sound.Spectrogram.read_rows
 

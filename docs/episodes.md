@@ -4,10 +4,8 @@ An episode keeps a target interval together with the surrounding audio
 available to an algorithm. For example, a filter may need samples before
 and after a bird call, while a duration measurement concerns only the call.
 
-Episodes require the development version of `sound` with `Sound.slice_frames()`
-and `Sound.materialize()`. With the two repositories side by side, run
-`python -m pip install -e ../sound -e ./soundlab` from the Sound Explorer
-checkout. The existing annotation tools also work with the 0.2.0 release.
+Episodes use `Sound.slice_frames()` and `Sound.materialize()`, available
+in `sound` 0.3.0. The [Soundlab installation](installing.md) includes them.
 
 ## Choose a target
 

@@ -43,9 +43,8 @@ if call.target_complete:
 `analysis.waveform_with_margins` for the whole excerpt. Both properties
 require complete coverage of the requested interval.
 
-Episodes require a version of `sound` with `Sound.slice_frames()` and
-`Sound.materialize()`. These are available in the development checkout
-and absent from the 0.2.0 release. See the [episode guide](../docs/episodes.md).
+Episodes use `Sound.slice_frames()` and `Sound.materialize()` from
+`sound` 0.3.0. See the [episode guide](../docs/episodes.md).
 
 Use `analysis.spectrogram`, `analysis.spectrum` and `analysis.peak_frequency`
 for the target's time-frequency distribution, mean spectrum and peak

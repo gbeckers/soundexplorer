@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import math
-from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import replace
 from threading import Lock
 
 import numpy as np
 
-import sound
+from sound import Spectrogram
 
 from ._scan import _spread
 from .overview import ChannelOverview, OverviewRequest, OverviewResult, OverviewStatus
@@ -26,13 +25,7 @@ class GridJob:
     """Pool either all fixed-grid spectra or a stratified sample of them."""
 
     def __init__(self, request: OverviewRequest, *, progressive: bool) -> None:
-        # Keep the default browser usable with sound 0.2.0.
-        spectrogram = getattr(sound, "Spectrogram", None)
-        if spectrogram is None:
-            raise ImportError(
-                "Complete overviews require sound with Spectrogram support"
-            )
-        self._spec = spectrogram(
+        self._spec = Spectrogram(
             request.sound, window_frames=request.nfft, padding=request.padding
         )
         self._request = request
@@ -204,20 +197,10 @@ class GridJob:
     ) -> list[tuple[int, _Window]]:
         """Gather spectra and waveform extrema without reading the audio twice."""
         updates: list[tuple[int, _Window]] = []
-        if not hasattr(self._spec, "read_rows"):
-            # Earlier fixed-grid versions only accept audio frame intervals.
-            hop = self._spec.grid.hop_frames
-            for col in batch:
-                window = self._sample_window(
-                    int(rows[col]) * hop, int(starts[col]), int(stops[col])
-                )
-                if window is not None:
-                    updates.append((int(col), window))
-            return updates
-
         block = self._spec.read_rows(
             rows[batch], self._request.channels, return_samples=True
         )
+        assert block.samples is not None  # requested with return_samples=True
         power = block.power
         # Samples are already in amplitude units. Restrict each waveform
         # to its stratum, excluding NaNs marking boundary extension.
@@ -234,29 +217,6 @@ class GridJob:
                 low = high = np.empty(0)
             updates.append((int(batch[i]), (power[i], len(samples), low, high)))
         return updates
-
-    def _sample_window(self, anchor: int, lo: int, hi: int) -> _Window | None:
-        """Read a single row and its waveform on older versions of sound."""
-        r = self._request
-        coverage = r.coverage
-        i = bisect_right(coverage, anchor, key=lambda e: e.stop)
-        if i == len(coverage) or coverage[i].start > anchor:
-            return None
-        # One integer frame selects exactly one grid centre for either parity.
-        block = self._spec.read_frames(anchor, 1, r.channels)
-        power = block.power[0]
-        start = int(block.starts[0])
-        lo = max(lo, start, coverage[i].start)
-        hi = min(hi, start + r.nfft, coverage[i].stop)
-        if lo >= hi:
-            # An odd-length window can have its half-frame centre inside
-            # the view while the integer anchor lies just outside.
-            return power, 0, np.empty(0), np.empty(0)
-        samples = r.sound.read_frames(lo, hi - lo, r.channels)
-        low = samples.min(axis=0).astype(np.float64)
-        high = samples.max(axis=0).astype(np.float64)
-        self._normalize(low, high)
-        return power, hi - lo, low, high
 
     def _waveform(
         self, first: int, last: int

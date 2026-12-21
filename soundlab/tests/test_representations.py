@@ -17,9 +17,6 @@ from soundlab.representations import (
 BOX = sl.SpectrogramSettings(
     window_ms=8, hop_fraction=0.5, window="boxcar", max_bin_spacing=None
 )
-needs_episode = pytest.mark.skipif(
-    not hasattr(sound, "SoundSlice"), reason="requires sound with frame slicing"
-)
 
 
 @pytest.mark.parametrize(
@@ -178,7 +175,6 @@ def test_block_size_is_numerically_irrelevant(monkeypatch):
     )
 
 
-@needs_episode
 def test_cache_effective_settings_and_target_only(monkeypatch):
     data = np.arange(50, dtype=float)
     recording = sound.ArraySound(data, samplerate=1000, coverage=[sound.Extent(5, 45)])
@@ -217,7 +213,6 @@ def test_cache_effective_settings_and_target_only(monkeypatch):
     assert calls == [(5, 45)] * 2
 
 
-@needs_episode
 def test_annotation_does_not_limit_search_or_channels():
     rec = sound.ArraySound(np.ones((100, 2)), samplerate=1000)
     ann = sound.Annotation.of(rec, 5, 90, low=150, high=400, channel=1)

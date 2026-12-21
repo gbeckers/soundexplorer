@@ -60,8 +60,7 @@ without changing their symmetry or periodicity.
 
 ## Working with episodes
 
-With the development version of `sound` described in
-[Analysis episodes](episodes.md), you can reuse representations across
+With [analysis episodes](episodes.md), you can reuse representations across
 measurements. The example uses the same tone with 240 samples of context
 on either side.
 

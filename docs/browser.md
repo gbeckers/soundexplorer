@@ -102,10 +102,6 @@ The status line describes what the browser is actually computing.
   means the final picture is on screen. A finished sampled scan can still
   miss sounds.
 
-With `sound` 0.2.0, only the older Progressive scanner is available.
-It places windows relative to the view and subtracts each window's mean.
-It reports **Full scan** when it no longer samples long intervals.
-
 Embedded browsers can also show **Cached overview** or **Cached sampled
 scan**. These views use summaries previously prepared by the host
 application. A brief event can appear in a neighbouring column because
@@ -517,7 +513,6 @@ are kept between sessions. Each has a tooltip.
   browsing. Try **Complete** with **Maximum** to look for brief sounds.
   Large views can take time to rescan after panning or zooming. Changing
   this setting leaves selection measurements and playback unchanged.
-  Complete requires a version of `sound` with `Spectrogram` support.
 - **Window**: samples in each window that a spectrum is taken of (256 to
   4096). More shows frequency more finely and time less finely.
 - **Zero padding**: draws the spectrum more smoothly along frequency. It does

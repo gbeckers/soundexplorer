@@ -2232,11 +2232,8 @@ def test_progress_and_level_guides_exclude_provisional_pixels(app, wav):
 
 
 def test_complete_overview_waveform_without_spectral_centre(app, wav):
-    import sound
     from soundexplorer.overview import complete_overview
 
-    if not hasattr(sound, "Spectrogram"):
-        pytest.skip("requires sound with Spectrogram")
     panel = BrowserPanel(overview_provider=complete_overview)
     try:
         assert panel.open(wav)
@@ -2256,10 +2253,7 @@ def test_complete_overview_waveform_without_spectral_centre(app, wav):
 
 
 def test_overview_switch_and_restore(app, wav, tmp_path):
-    import sound
 
-    if not hasattr(sound, "Spectrogram"):
-        pytest.skip("requires sound with Spectrogram")
     store = QSettings(str(tmp_path / "overview.ini"), QSettings.Format.IniFormat)
     panel = BrowserPanel()
     try:
@@ -2302,11 +2296,7 @@ def test_overview_switch_and_restore(app, wav, tmp_path):
         restored.release()
 
 
-def test_overview_preference_respects_host_and_older_sound(
-    app, wav, tmp_path, monkeypatch
-):
-    import sound
-
+def test_host_overview_preserves_standalone_preference(app, wav, tmp_path):
     store = QSettings(str(tmp_path / "overview.ini"), QSettings.Format.IniFormat)
     store.setValue("overview", "complete")
     host = BrowserPanel(overview_provider=_ConstantOverview)
@@ -2320,25 +2310,10 @@ def test_overview_preference_respects_host_and_older_sound(
     finally:
         host.release()
 
-    monkeypatch.delattr(sound, "Spectrogram", raising=False)
-    panel = BrowserPanel()
-    try:
-        panel.restore(store)
-        assert not panel.overview.isEnabled()
-        assert panel.view.settings.overview == "progressive"
-        assert panel.open(wav) and panel.view.finish()
-        panel.db_range.setValue(60)
-        assert store.value("overview") == "complete"
-    finally:
-        panel.release()
-
 
 def test_complete_draws_cells_only_within_the_same_extent(app, make_wav):
-    import sound
     from sound import AudioFile, SegmentedSound
 
-    if not hasattr(sound, "Spectrogram"):
-        pytest.skip("requires sound with Spectrogram")
     a = AudioFile(make_wav("a.wav", np.full(64, 8000)))
     b = AudioFile(make_wav("b.wav", np.zeros(4000)))
     with SegmentedSound([a, b], [0, 80]) as src:
@@ -2383,11 +2358,8 @@ def test_sample_zoom_limit_and_transition(window):
 
 @pytest.mark.parametrize("mode", ["Progressive", "Complete"])
 def test_sample_pointer_and_signed_calibration(app, make_wav, mode):
-    import sound
     from sound import Channel, write_sidecar
 
-    if mode == "Complete" and not hasattr(sound, "Spectrogram"):
-        pytest.skip("requires sound with Spectrogram")
     data = np.zeros((4096, 2))
     data[48] = [8192, -16384]
     data[49] = [-1, 0]
@@ -2475,12 +2447,10 @@ def test_detail_native_codes(app, make_wav, bits):
 
 
 def test_progressive_status_tracks_sampling_as_view_changes(app):
-    import sound
 
-    if not hasattr(sound, "Spectrogram"):
-        pytest.skip("requires sound with Spectrogram")
+    from sound import Sound
 
-    class Missing(sound.Sound):
+    class Missing(Sound):
         def _read(self, start, stop, channels):
             pytest.fail("read inside gap")
 

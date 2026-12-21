@@ -1,6 +1,7 @@
 # Installing
 
 Use Python 3.12 or newer and Git. Choose one of these installations from GitHub.
+Both packages require `sound>=0.3.0,<0.4`. Pip installs it automatically.
 
 **Soundlab for Python** provides the analysis functions for notebooks,
 scripts and batch jobs. It requires NumPy and [sound](https://github.com/gbeckers/sound)

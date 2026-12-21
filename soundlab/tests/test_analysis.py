@@ -8,10 +8,6 @@ import pytest
 import sound
 from soundlab import Analysis, AnalysisSettings, Episode
 
-pytestmark = pytest.mark.skipif(
-    not hasattr(sound, "SoundSlice"), reason="requires sound with frame slicing"
-)
-
 
 def test_lazy_target_and_independent_caches(monkeypatch):
     data = np.arange(60, dtype=np.float32).reshape(30, 2)

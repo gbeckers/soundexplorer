@@ -14,7 +14,6 @@ from typing import Protocol
 
 import numpy as np
 
-import sound
 from sound import Extent, Sound
 
 from ._scan import Scan
@@ -210,10 +209,10 @@ class _LegacyJob(Scan):
 def progressive_overview(request: OverviewRequest) -> OverviewJob:
     """Use the complete grid at close zoom and sample it for long views.
 
-    With sound 0.2.0 or a legacy window shorter than four frames, retain
-    the earlier view-relative scanner.
+    Two- and three-frame windows use the view-relative scanner because
+    sound.Spectrogram requires at least four frames.
     """
-    if hasattr(sound, "Spectrogram") and request.nfft >= 4:
+    if request.nfft >= 4:
         from ._complete import GridJob
 
         return GridJob(request, progressive=True)
@@ -231,8 +230,8 @@ def progressive_overview(request: OverviewRequest) -> OverviewJob:
 def complete_overview(request: OverviewRequest) -> OverviewJob:
     """Scan every defined sample and every valid fixed-grid spectral centre.
 
-    Requires a version of sound providing Spectrogram. The window length
-    is request.nfft (at least four frames), with the default quarter-window hop.
+    The window length is request.nfft (at least four frames), with the
+    default quarter-window hop.
     """
     from ._complete import GridJob
 

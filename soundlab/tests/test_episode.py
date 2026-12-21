@@ -12,10 +12,6 @@ from conftest import ramp
 import sound
 from soundlab import Episode, EpisodeOrigin
 
-pytestmark = pytest.mark.skipif(
-    not hasattr(sound, "SoundSlice"), reason="requires sound with frame slicing"
-)
-
 
 def test_whole_and_direct_target():
     samples = ramp(10, 2)
