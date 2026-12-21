@@ -209,15 +209,24 @@ def test_unsaved_changes_guard_the_selection(app, folder, monkeypatch):
 
 def test_reload_keeps_open_folders_and_picks_up_new_files(app, folder):
     window = ExplorerWindow(folder)
-    window.select_path(folder / "day1" / "rec2.wav")
-    (folder / "day1" / "rec3.wav").write_bytes(wav_bytes(ramp(500), 1000))
-    (folder / "day1" / "rec2.wav").unlink()
-    window.reload()
-    day1 = window._find(folder / "day1")
-    assert day1.isExpanded()
-    assert list(rows(window, day1)) == ["rec1.wav", "rec3.wav", "rec10.wav"]
-    assert window.selected_paths() == ()
-    assert window.info.info is None
+    try:
+        # The inspector reads synchronously. A browser scan could still have
+        # the file open when we delete it, which Windows disallows.
+        window.tabs.setCurrentIndex(_INFO_TAB)
+        selected = folder / "day1" / "rec2.wav"
+        assert window.select_path(selected)
+        assert window.selected_paths() == (selected.resolve(),)
+        assert window.info.info is not None
+        (folder / "day1" / "rec3.wav").write_bytes(wav_bytes(ramp(500), 1000))
+        selected.unlink()
+        window.reload()
+        day1 = window._find(folder / "day1")
+        assert day1.isExpanded()
+        assert list(rows(window, day1)) == ["rec1.wav", "rec3.wav", "rec10.wav"]
+        assert window.selected_paths() == ()
+        assert window.info.info is None
+    finally:
+        window.close()
 
 
 # --- a recording made of folders -------------------------------------------
