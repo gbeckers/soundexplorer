@@ -59,11 +59,32 @@ jobs:
           echo 'PYTEST_ADDOPTS=--capture=tee-sys -vv' >> "$GITHUB_ENV"
           touch "$RUNNER_TEMP/desktop-tests-started"
       - name: Test Sound Explorer
+        id: explorer
         timeout-minutes: 5
         run: python -I -X faulthandler .github/test_installed.py soundexplorer
       - name: Test Soundlab with the desktop application
         timeout-minutes: 5
         run: python -I -X faulthandler .github/test_installed.py soundlab
+
+      # The abort is intermittent. Repeat the full suite even if the first
+      # run passed, without changing the outcome of that run.
+      - name: Diagnose Sound Explorer under LLDB
+        if: >-
+          !cancelled() && runner.os == 'macOS' && matrix.python == '3.12' &&
+          (steps.explorer.outcome == 'success' || steps.explorer.outcome == 'failure')
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/python-crashes"
+          log="$RUNNER_TEMP/python-crashes/lldb.log"
+          xcrun lldb --no-lldbinit --batch \
+            -o run \
+            -k 'thread backtrace all' \
+            -o 'script p = lldb.debugger.GetSelectedTarget().GetProcess(); print("Test process succeeded:", p.GetState() == lldb.eStateExited and p.GetExitStatus() == 0)' \
+            -- "$(command -v python)" -I -X faulthandler .github/test_installed.py soundexplorer \
+            2>&1 | tee "$log"
+          # LLDB can exit successfully even if the program failed or stopped.
+          grep -qx 'Test process succeeded: True' "$log"
 
       - name: Collect Python crash reports from this run
         if: failure() && runner.os == 'macOS'
