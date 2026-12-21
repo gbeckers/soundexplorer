@@ -23,7 +23,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QMessageBox,
-    QTreeWidgetItemIterator,
 )
 
 from sound import open_sound
@@ -38,6 +37,7 @@ from soundexplorer.browser import (
     take_options,
 )
 from soundexplorer.explorer import _BROWSER_TAB, _INFO_TAB, ExplorerWindow
+from soundexplorer.inspector import tree_items
 
 
 @pytest.fixture
@@ -803,11 +803,8 @@ def test_explorer_lists_what_the_browser_saves(app, wav):
     browser.view.select(1000, 2000)
     assert browser.save_selection(wav.with_name("part.wav"))
     assert browser.finish_saving()
-    names = []
-    iterator = QTreeWidgetItemIterator(window.tree)
-    while (item := iterator.value()) is not None:
-        names.append(item.text(0))
-        iterator += 1
+    # Finish iterating while the window still owns the tree.
+    names = [item.text(0) for item in tree_items(window.tree)]
     assert "part.wav" in names
     # And goes on showing what it showed.
     assert browser.path == wav and browser.view.selection is not None
