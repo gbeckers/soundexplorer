@@ -1,6 +1,8 @@
 """Run one suite against installed wheels in an isolated Python process."""
 
 import argparse
+import subprocess
+import sys
 from importlib import import_module, metadata, util
 from pathlib import Path
 
@@ -32,8 +34,20 @@ def main() -> int:
     else:
         check_wheel("soundexplorer")
         # Fail here if a native library is missing. GUI tests use importorskip.
-        for name in ("PySide6.QtWidgets", "PySide6.QtMultimedia"):
-            import_module(name)
+        desktop_modules = ("PySide6.QtWidgets", "PySide6.QtMultimedia")
+        for name in desktop_modules:
+            try:
+                import_module(name)
+            except ImportError:
+                # Report all unresolved dependencies of the desktop modules
+                # together, even if the first import failed.
+                if sys.platform == "linux":
+                    for module in desktop_modules:
+                        spec = util.find_spec(module)
+                        if spec and spec.origin:
+                            print(f"Dependencies of {module}", flush=True)
+                            subprocess.run(["ldd", spec.origin], check=False)
+                raise
 
     # Both pyprojects add src for local development. Keep it off sys.path
     # during CI, including when a module is missing from the wheel.

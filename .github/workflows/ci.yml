@@ -46,7 +46,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libpulse0
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libpulse0 libva-drm2 libva-x11-2
       - name: Install Sound Explorer
         run: |
           python -m pip install "./soundexplorer[test]"
@@ -73,7 +73,7 @@ jobs:
       - name: Install Qt system libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libpulse0
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libpulse0 libva-drm2 libva-x11-2
       - name: Install development and documentation tools
         run: python -m pip install "./soundexplorer[dev,docs]" "./soundlab[dev]"
       - name: Check Python code and formatting

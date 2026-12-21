@@ -1630,22 +1630,15 @@ class Annotator(QObject):
             )
         if none and key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             return self.remove
-        if (
-            key == Qt.Key.Key_BracketLeft
-            and not modifiers & ~Qt.KeyboardModifier.ShiftModifier
-        ):
-            return lambda: self.step(-1)
-        if (
-            key == Qt.Key.Key_BracketRight
-            and not modifiers & ~Qt.KeyboardModifier.ShiftModifier
-        ):
-            return lambda: self.step(1)
-        if control and self.tools.review.song_id:
-            if key == Qt.Key.Key_K:
-                return self.tools.review.split_at_pointer
-            if key in (Qt.Key.Key_BracketLeft, Qt.Key.Key_BracketRight):
-                direction = -1 if key == Qt.Key.Key_BracketLeft else 1
+        if key in (Qt.Key.Key_BracketLeft, Qt.Key.Key_BracketRight):
+            direction = -1 if key == Qt.Key.Key_BracketLeft else 1
+            if control and self.tools.review.song_id:
                 return lambda: self.tools.review.merge_selected(direction)
+            if none or shift:
+                return lambda: self.step(direction)
+            return None
+        if control and self.tools.review.song_id and key == Qt.Key.Key_K:
+            return self.tools.review.split_at_pointer
         if control and key == Qt.Key.Key_R:
             return self.split
         if Qt.Key.Key_A <= key <= Qt.Key.Key_Z:

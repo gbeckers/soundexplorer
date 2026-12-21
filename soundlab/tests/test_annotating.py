@@ -761,12 +761,11 @@ def test_looking_again_takes_no_neighbour_into_an_annotation(window, wav):
 
 
 def test_the_background_is_kept_with_each_annotation(window, wav):
-    from soundlab import find_again, floor_of, snap
+    from soundlab import Box, find_again, floor_of, snap
 
     panel = window.panel
     view, annotator = panel.view, window.tools.annotator
-    draw(view, 0.27, 0.37, 3000, 5000)
-    rough = annotator.pending.rough
+    draw(view, 0.27, 0.37, 2600, 5400)
     key(view, Qt.Key.Key_Return)
     (kept,) = read_annotations(file_of(wav))
     assert (
@@ -776,12 +775,14 @@ def test_the_background_is_kept_with_each_annotation(window, wav):
 
     # Against noise marked: its level, and which noise it was.
     annotator.set_level("noise")
-    draw(view, 0.05, 0.15, 3000, 5000)
+    draw(view, 0.05, 0.15, 2400, 5600)
     key(view, Qt.Key.Key_Return)
     noise = next(a for a in read_annotations(file_of(wav)) if a.level == "noise")
     assert boundary_info(noise).background is None  # kept as drawn
     annotator.set_level("syllable")
     draw(view, 0.27, 0.37, 3000, 5000)
+    # Use this drawing's pixel-rounded band, independent of the earlier boxes.
+    rough = annotator.pending.rough
     key(view, Qt.Key.Key_Return)
     second = [a for a in read_annotations(file_of(wav)) if a.level == "syllable"]
     measured = next(
@@ -793,6 +794,7 @@ def test_the_background_is_kept_with_each_annotation(window, wav):
             sound, rough.start, rough.stop, rough.low, rough.high, channel=1
         )
         stretch = Annotation(noise.start, noise.stop, box.low, box.high, 1)
+        assert boundary_info(measured).background.region == Box.of(stretch)
         assert boundary_info(measured).background.level_db == floor_of(
             sound, stretch, boundary_info(measured).settings
         )
@@ -1382,6 +1384,26 @@ def test_manual_song_and_reopened_song_keep_reference(window):
     assert _review.reference(panel.annotations[0]) == region
 
 
+def test_review_bracket_shortcuts(window, monkeypatch):
+    """Only Ctrl+bracket merges. Plain and shifted brackets navigate."""
+    panel = window.panel
+    editor, review = window.tools.annotator, window.tools.review
+    song = review_song()
+    assert panel.store_annotations([song])
+    review.open(song.id)
+    calls = []
+    monkeypatch.setattr(editor, "step", lambda d: calls.append(("step", d)))
+    monkeypatch.setattr(review, "merge_selected", lambda d: calls.append(("merge", d)))
+    for bracket, direction in [
+        (Qt.Key.Key_BracketLeft, -1),
+        (Qt.Key.Key_BracketRight, 1),
+    ]:
+        for modifiers, action in [(CONTROL, "merge"), (NONE, "step"), (SHIFT, "step")]:
+            calls.clear()
+            key(panel.view, bracket, modifiers)
+            assert calls == [(action, direction)], (bracket, modifiers, calls)
+
+
 def test_review_manual_menu_split_and_keyboard_merge(window, wav, monkeypatch):
     from PySide6.QtWidgets import QMenu
 
@@ -1423,7 +1445,9 @@ def test_review_manual_menu_split_and_keyboard_merge(window, wav, monkeypatch):
     )
     assert panel.redo() and panel.annotations == after
     editor.choose(after.index(right))
+    assert editor.chosen == after.index(right)
     key(panel.view, Qt.Key.Key_BracketLeft, CONTROL)
+    assert editor.message == "Merged syllables"
     merged, *remaining = _review.children(song, panel.annotations)
     assert merged.start == first.start and merged.stop == first.stop
     assert merged.id != first.id and remaining == others
@@ -1499,7 +1523,9 @@ def test_review_split_at_pointer(window, monkeypatch, app):
     assert left.stop == right.start == round(view.frame_at(pos.x()))
     assert not view.preview
     window.tools.annotator.choose(panel.annotations.index(left))
+    assert window.tools.annotator.chosen == panel.annotations.index(left)
     key(view, Qt.Key.Key_BracketRight, CONTROL)
+    assert window.tools.annotator.message == "Merged syllables"
     assert len(panel.annotations) == 2
 
 
