@@ -3,6 +3,7 @@
 import dataclasses
 import os
 import time
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -602,9 +603,8 @@ def test_channels_are_shown_one_below_the_other(window, app):
     assert brightest_row(view) == pytest.approx(0.5, abs=0.01)
 
 
-def test_two_channels_are_played_in_stereo(window, app):
-    panel, view, player = window.panel, window.panel.view, window.panel.player
-    player.volume = 0.0
+def test_stereo_channel_selection(window):
+    panel, view = window.panel, window.panel.view
     heard = []
     view.listened.connect(lambda: heard.append(view.played))
     panel.play_stereo.setChecked(True)
@@ -614,7 +614,20 @@ def test_two_channels_are_played_in_stereo(window, app):
     view.listen(1)  # the lowest: with the one above it, which stays left
     assert view.channel == 1 and view.played == (0, 1) and len(heard) == 1
     assert not window.grab().isNull()
+    panel.play_stereo.setChecked(False)
+    panel.play_stereo.setChecked(True)
+    panel.show_channels([0])
+    assert heard == [(0, 1), (1,), (0, 1), (0,)]
 
+
+def test_two_channels_are_played_in_stereo(window):
+    if QMediaDevices.defaultAudioOutput().isNull():
+        pytest.skip("no audio output")
+    panel, view, player = window.panel, window.panel.view, window.panel.player
+    player.volume = 0.0
+    panel.play_stereo.setChecked(True)
+    panel.show_channels([0, 1])
+    view.listen(1)
     view.select(24000, 36000)
     panel.toggle_play()
     assert player.active, player.error
@@ -628,7 +641,6 @@ def test_two_channels_are_played_in_stereo(window, app):
     panel.show_channels([0])
     assert feed.channels == (0,)
     player.stop()
-    assert heard == [(0, 1), (1,), (0, 1), (0,)]
 
 
 def test_playing_what_is_selected(window, app):
@@ -1231,18 +1243,25 @@ def test_a_long_calibrated_amount_is_not_cut_off_beside_the_oscillogram(app, wav
 
     sidecar = write_sidecar(wav, channels=[Channel("hydrophone", 2e6, "µPa"), "x"])
     window = BrowserWindow(sidecar)
-    window.show()
-    view = window.panel.view
-    assert view.finish()
-    label, picture = view._wave_label(0), view._pictures[0]
-    assert label == "9.8e+05 µPa"
-    room = 52 - 8
-    assert view.fontMetrics().horizontalAdvance(label) > room
-    # On two lines where the strip is high enough, or else in decibels.
-    assert view._fitted_wave_label(label, picture, 60) == "9.8e+05\nµPa"
-    assert view._fitted_wave_label(label, picture, 16) == "-6 dB"
-    assert view._fitted_wave_label("0.98 Pa", picture, 16) == "0.98 Pa"
-    window.close()
+    try:
+        window.show()
+        view = window.panel.view
+        assert view.finish()
+        label, picture = view._wave_label(0), view._pictures[0]
+        assert label == "9.8e+05 µPa"
+        # The 44-pixel label area fits the number in some system fonts only.
+        with patch.object(view, "fontMetrics") as font_metrics:
+            metrics = font_metrics.return_value
+            metrics.lineSpacing.return_value = 16
+            metrics.horizontalAdvance.side_effect = lambda text: 6 * len(text)
+            assert view._fitted_wave_label("0.98 Pa", picture, 16) == "0.98 Pa"
+            assert view._fitted_wave_label(label, picture, 32) == "9.8e+05\nµPa"
+            assert view._fitted_wave_label(label, picture, 31) == "-6 dB"
+            # A wider font cannot fit even the number on its own line.
+            metrics.horizontalAdvance.side_effect = lambda text: 7 * len(text)
+            assert view._fitted_wave_label(label, picture, 60) == "-6 dB"
+    finally:
+        window.close()
 
 
 # --- annotations -------------------------------------------------------------

@@ -24,6 +24,7 @@ dependencies = [
     "sound>=0.3.0,<0.4",
     "PySide6>=6.6",
     "pyyaml>=6.0",
+    "tzdata>=2024.1; sys_platform == 'win32'",  # IANA zones for the sidecar editor
 ]
 
 [project.optional-dependencies]
