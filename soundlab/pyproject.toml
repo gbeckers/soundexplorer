@@ -25,7 +25,7 @@ dependencies = [
 
 [project.optional-dependencies]
 gui = [
-    "soundexplorer @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundexplorer",
+    "soundexplorer>=0.1.0,<0.2",
 ]
 test = ["pytest-cov>=3.0"]
 dev = [
@@ -39,6 +39,7 @@ dev = [
 soundlab = "soundlab._launch:lab"
 
 [project.urls]
+Documentation = "https://github.com/gbeckers/soundexplorer/blob/main/docs/index.md"
 Homepage = "https://github.com/gbeckers/soundexplorer"
 Issues = "https://github.com/gbeckers/soundexplorer/issues"
 

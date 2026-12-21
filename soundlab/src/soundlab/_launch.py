@@ -12,7 +12,7 @@ _MESSAGE = """\
 {program} needs the optional Soundlab GUI. Missing module: {module}.
 Install the desktop application with
 
-    python -m pip install "soundlab[gui] @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundlab"
+    python -m pip install "soundlab[gui]"
 """
 
 

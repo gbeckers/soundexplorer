@@ -1,0 +1,121 @@
+name: Prepare and publish packages
+
+on:
+  workflow_dispatch:  # Build and test only.
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      package: ${{ steps.select.outputs.package }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Match the release tag to exactly one package
+        id: select
+        if: github.event_name == 'release'
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python - <<'PY'
+          import os
+          import tomllib
+          from pathlib import Path
+
+          tags = {}
+          for name in ("soundexplorer", "soundlab"):
+              with (Path(name) / "pyproject.toml").open("rb") as stream:
+                  project = tomllib.load(stream)["project"]
+              if project["name"] != name:
+                  raise SystemExit(f"Unexpected project in {name}")
+              tags[f"{name}-v{project['version']}"] = name
+          tag = os.environ["RELEASE_TAG"]
+          if tag not in tags:
+              raise SystemExit(f"Expected one of {list(tags)}, got {tag!r}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"package={tags[tag]}", file=output)
+          PY
+
+      - name: Build both packages and check the distributions
+        run: |
+          python -m pip install build twine
+          for package in soundexplorer soundlab; do
+            python -m build --outdir "$RUNNER_TEMP/dist/$package" "$package"
+            python -m twine check --strict "$RUNNER_TEMP/dist/$package/"*
+          done
+
+      - name: Install Qt system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libpulse0 libva-drm2 libva-x11-2
+
+      - name: Test the wheels using the tests from the source archives
+        env:
+          QT_QPA_PLATFORM: offscreen
+          RELEASE_PACKAGE: ${{ steps.select.outputs.package }}
+        run: |
+          python -m venv "$RUNNER_TEMP/verify"
+          source "$RUNNER_TEMP/verify/bin/activate"
+          cd "$RUNNER_TEMP"
+          for package in soundexplorer soundlab; do
+            archive=(dist/"$package"/*.tar.gz)
+            tar -xzf "${archive[0]}"
+            mv "$(basename "${archive[0]}" .tar.gz)" "$package"
+            test -f "$package/tests/conftest.py"
+          done
+          runner="$GITHUB_WORKSPACE/.github/test_installed.py"
+          lab=(dist/soundlab/*.whl)
+          explorer=(dist/soundexplorer/*.whl)
+          python -m pip install "${lab[0]}[test]"
+          python -m pip check
+          python -I -X faulthandler "$runner" soundlab --headless
+
+          # A Soundlab release must also resolve its GUI extra against PyPI.
+          if [[ "$RELEASE_PACKAGE" == soundlab ]]; then
+            python -m pip install "${lab[0]}[gui]"
+            python -m pip check
+            python -I -X faulthandler "$runner" soundlab
+          fi
+          python -m pip install "${explorer[0]}[test]" "${lab[0]}[gui]"
+          python -m pip check
+          python -I -X faulthandler "$runner" soundexplorer
+          python -I -X faulthandler "$runner" soundlab
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: soundexplorer
+          path: ${{ runner.temp }}/dist/soundexplorer/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: soundlab
+          path: ${{ runner.temp }}/dist/soundlab/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/${{ needs.build.outputs.package }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.build.outputs.package }}
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1

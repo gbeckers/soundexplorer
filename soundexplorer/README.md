@@ -1,17 +1,31 @@
-# soundexplorer
+# Sound Explorer
 
-Programs for scientists and nature recordists who have many, long or split-up
-audio recordings: browse folders of them, look at their spectrograms and
-oscillograms, listen, measure times, frequencies and levels, describe them,
-and mark what you find.
+Browse folders of recordings, inspect spectrograms and oscillograms, and
+listen to individual calls or a whole night of sound. You can measure times,
+frequencies and levels, annotate events and describe a recording that spans
+several files. Your original audio files stay unchanged.
 
-- `sound-explorer [FOLDER]`: a folder of recordings, and for the one chosen
-  its spectrogram, what is known about it, and its description.
-- `sound-browser [FILE]`: one recording as oscillogram and spectrogram.
-- `sound-inspector [FILE]`: everything that is known about one file.
-- `sound-editor [FILE]`: the description (sidecar) of a recording.
+## Getting started
 
-Built on the [sound](https://github.com/gbeckers/sound) library. See the
-[repository](https://github.com/gbeckers/soundexplorer) for the guides and for how to install it.
+Use Python 3.12 or newer. Install Sound Explorer and open a recording.
 
-BSD 3-clause; see LICENSE.
+```sh
+python -m pip install soundexplorer
+sound-browser recording.wav
+```
+
+Scroll to zoom, drag to move, Shift + drag to select and press Space to play.
+See the [browser guide](https://github.com/gbeckers/soundexplorer/blob/main/docs/browser.md) for more.
+
+## Programs
+
+- `sound-explorer [FOLDER]` browses recordings and their metadata.
+- `sound-browser [FILE]` opens a recording for listening, measurement and annotation.
+- `sound-inspector [FILE]` shows the information stored in an audio file.
+- `sound-editor [FILE]` edits the recording description in a sidecar file.
+
+Sound Explorer uses the [sound](https://github.com/gbeckers/sound) library.
+See the [installation guide](https://github.com/gbeckers/soundexplorer/blob/main/docs/installing.md)
+for development instructions and the optional Soundlab analysis tools.
+
+BSD 3-clause license. See LICENSE.

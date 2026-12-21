@@ -5,6 +5,16 @@ interval and frequency band, it can refine the boundaries of one call or
 split a trill into syllables. It uses [sound](https://github.com/gbeckers/sound)
 to read recordings and store annotations.
 
+## Installation
+
+For scripts and notebooks, install the library with Python 3.12 or newer.
+
+```sh
+python -m pip install soundlab
+```
+
+For interactive annotation, see the optional desktop application below.
+
 ## In Python
 
 Use `snap` and `split` for boundary estimates, or `snapped` and `split_into`
@@ -44,23 +54,29 @@ if call.target_complete:
 require complete coverage of the requested interval.
 
 Episodes use `Sound.slice_frames()` and `Sound.materialize()` from
-`sound` 0.3.0. See the [episode guide](../docs/episodes.md).
+`sound` 0.3.0. See the [episode guide](https://github.com/gbeckers/soundexplorer/blob/main/docs/episodes.md).
 
 Use `analysis.spectrogram`, `analysis.spectrum` and `analysis.peak_frequency`
 for the target's time-frequency distribution, mean spectrum and peak
-contour. The [analytical spectrogram guide](../docs/representations.md)
+contour. The [analytical spectrogram guide](https://github.com/gbeckers/soundexplorer/blob/main/docs/representations.md)
 also shows how to use the standalone functions with NumPy arrays.
 
 ## Numerical features
 
-Use [`soundlab.features`](../docs/features.md) to measure spectral entropy
+Use [`soundlab.features`](https://github.com/gbeckers/soundexplorer/blob/main/docs/features.md) to measure spectral entropy
 and flatness, summarize weighted distributions or describe changes in a
 frequency contour. These functions accept arrays directly.
 
 ## Optional desktop application
 
-The library runs without Qt. Install the `gui` extra to open
-`soundlab [FOLDER or FILE]` and review, label and correct events in
+The `gui` extra installs Sound Explorer and Qt alongside the analysis library.
+
+```sh
+python -m pip install "soundlab[gui]"
+soundlab recording.wav
+```
+
+Open a recording or a folder to review, label and correct events in
 Sound Explorer. See the [installation guide](https://github.com/gbeckers/soundexplorer/blob/main/docs/installing.md)
 for both options.
 

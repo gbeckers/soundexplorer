@@ -45,7 +45,7 @@ def test_missing_gui_dependency(module, monkeypatch, capsys):
     assert _launch.lab(["/usr/bin/soundlab"]) == 1
     message = capsys.readouterr().err
     assert module in message
-    assert "soundlab[gui]" in message
+    assert 'python -m pip install "soundlab[gui]"' in message
 
 
 @pytest.mark.parametrize("module", ["elsewhere", "soundexplorer.missing"])

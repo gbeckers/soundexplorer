@@ -81,20 +81,20 @@ place.
 
 ## Installing
 
-Use Python 3.12 or newer and Git. Choose one of these installations from GitHub.
+Use Python 3.12 or newer. Choose one of the following installations from PyPI.
 
 **Soundlab for Python** provides the analysis functions for notebooks,
 scripts and batch jobs. It requires NumPy and [sound](https://github.com/gbeckers/sound)
 and runs without Qt or Sound Explorer.
 
 ```sh
-python -m pip install "soundlab @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundlab"
+python -m pip install soundlab
 ```
 
 **Sound Explorer** includes the recording browser, inspector and sidecar editor.
 
 ```sh
-python -m pip install "soundexplorer @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundexplorer"
+python -m pip install soundexplorer
 ```
 
 **Soundlab with the desktop application** includes the Python library,
@@ -102,7 +102,7 @@ Sound Explorer and the interactive annotation tools. The `gui` extra
 also installs Qt through Sound Explorer.
 
 ```sh
-python -m pip install "soundlab[gui] @ git+https://github.com/gbeckers/soundexplorer#subdirectory=soundlab"
+python -m pip install "soundlab[gui]"
 ```
 
 ## Getting started
@@ -150,8 +150,8 @@ pip install -e "./soundexplorer[dev,docs]" -e "./soundlab[dev]"
 sphinx-build -b html docs docs/_build/html    # the documentation
 ```
 
-Installing both local packages together makes the GUI available without fetching
-a second copy of Sound Explorer from GitHub. To work on the analysis functions
+Installing both local packages together lets you test the desktop application
+with your local changes. To work on the analysis functions
 alone, run `pip install -e "./soundlab[dev]"` in a fresh environment
 and run `(cd soundlab && pytest)`. The two GUI test modules will be skipped.
 
