@@ -77,7 +77,10 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/python-crashes"
           log="$RUNNER_TEMP/python-crashes/lldb.log"
+          # macOS framework Python execs the interpreter from its launcher.
+          # Continue through that handoff and still stop on native crashes.
           xcrun lldb --no-lldbinit --batch \
+            -o 'settings set target.process.stop-on-exec false' \
             -o run \
             -k 'thread backtrace all' \
             -o 'script p = lldb.debugger.GetSelectedTarget().GetProcess(); print("Test process succeeded:", p.GetState() == lldb.eStateExited and p.GetExitStatus() == 0)' \
