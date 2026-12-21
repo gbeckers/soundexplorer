@@ -63,3 +63,34 @@ and run `(cd soundlab && pytest)`. The two GUI test modules will be skipped.
 
 Run `docs/screenshots.py` to refresh the documentation images after changing
 the appearance of the programs.
+
+### Reproducing the CI tests
+
+The [CI workflow](https://github.com/gbeckers/soundexplorer/blob/main/.github/workflows/ci.yml)
+runs on pushes and pull requests to `main`. You can also start it from
+**Actions → CI → Run workflow**. It tests Python 3.12, 3.13 and 3.14 on
+Linux, macOS and Windows. A separate Linux job checks formatting, lint,
+types and the documentation build.
+
+To reproduce the test stages, start in the repository root with a fresh
+virtual environment. Set `QT_QPA_PLATFORM` to `offscreen` in your shell
+(`export QT_QPA_PLATFORM=offscreen` in Bash or
+`$env:QT_QPA_PLATFORM = "offscreen"` in PowerShell).
+
+```sh
+python -m pip install "./soundlab[test]"
+python -m pip check
+python -I -X faulthandler .github/test_installed.py soundlab --headless
+
+python -m pip install "./soundexplorer[test]"
+python -m pip check
+python -I -X faulthandler .github/test_installed.py soundexplorer
+python -I -X faulthandler .github/test_installed.py soundlab
+```
+
+These commands build and install wheels from the same checkout. The test
+runner checks where the packages were imported from and disables pytest's
+local `src` path. The first run requires PySide6 and Sound Explorer to be
+absent. The desktop runs require Qt Widgets and Qt Multimedia to load.
+Playback tests that need an output device can skip on machines without one.
+Each test process must exit successfully, including Qt shutdown.

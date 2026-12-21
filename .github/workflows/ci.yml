@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  QT_QPA_PLATFORM: offscreen
+
+jobs:
+  test:
+    name: Test / ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      # Regular pip installs build wheels from this checkout. Install the two
+      # projects separately so the first test process has no desktop packages.
+      - name: Install Soundlab
+        run: |
+          python -m pip install "./soundlab[test]"
+          python -m pip check
+      - name: Test Soundlab without Qt or Sound Explorer
+        timeout-minutes: 5
+        run: python -I -X faulthandler .github/test_installed.py soundlab --headless
+
+      - name: Install Sound Explorer
+        run: |
+          python -m pip install "./soundexplorer[test]"
+          python -m pip check
+      - name: Test Sound Explorer
+        timeout-minutes: 5
+        run: python -I -X faulthandler .github/test_installed.py soundexplorer
+      - name: Test Soundlab with the desktop application
+        timeout-minutes: 5
+        run: python -I -X faulthandler .github/test_installed.py soundlab
+
+  quality:
+    name: Lint, types and documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Install development and documentation tools
+        run: python -m pip install "./soundexplorer[dev,docs]" "./soundlab[dev]"
+      - name: Check Python code and formatting
+        run: |
+          paths=(soundexplorer/{src,tests} soundlab/{src,tests} docs/*.py examples .github/test_installed.py)
+          ruff check "${paths[@]}"
+          ruff format --check "${paths[@]}"
+      - name: Check Sound Explorer types
+        working-directory: soundexplorer
+        run: python -m mypy src
+      - name: Check Soundlab types
+        working-directory: soundlab
+        run: python -m mypy src
+      - name: Build the documentation
+        run: python -m sphinx -W -b html docs docs/_build/html

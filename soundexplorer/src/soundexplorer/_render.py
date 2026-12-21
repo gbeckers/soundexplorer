@@ -327,8 +327,8 @@ def paint_pictures(
         floor, ceiling = bounds[groups[i]]
         floor, ceiling = floor - offsets[i], ceiling - offsets[i]
         amplitude = amplitudes[groups[i]] / scales[i]
-        index = (level - floor) * (255.0 / (ceiling - floor))
-        index = np.clip(index, 0, 255).astype(np.uint8)
+        scaled = (level - floor) * (255.0 / (ceiling - floor))
+        index = np.clip(scaled, 0, 255).astype(np.uint8)
         pixels = colormap.colors[index]
         # Following the view would otherwise map an entirely silent view
         # to the highest colour because every bin has the same dB floor.
