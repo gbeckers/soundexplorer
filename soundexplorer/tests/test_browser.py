@@ -2074,20 +2074,24 @@ class _ConstantOverview:
         self.picture = None
 
     def run(self, stop):
-        from soundexplorer.overview import ChannelOverview, OverviewResult
-
         if stop():
             return False
+        # status() reports completion as soon as the picture is published.
+        self.picture = self._make_picture()
+        return True
+
+    def _make_picture(self):
+        from soundexplorer.overview import ChannelOverview, OverviewResult
+
         width = self.request.width
         power = np.full((width, len(self.request.frequencies)), 0.01)
         waveform = np.zeros(width)
         channel = ChannelOverview(power, power * 10, waveform, waveform)
-        self.picture = OverviewResult(
+        return OverviewResult(
             (channel,) * len(self.request.channels),
             np.ones(width, dtype=int),
             np.ones(width, dtype=bool),
         )
-        return True
 
     def status(self):
         from soundexplorer.overview import OverviewStatus
@@ -2547,17 +2551,13 @@ def test_cached_overview_reports_source_and_independent_availability(app, wav, s
                 super().status(), sampled=sampled, cached=True, hop_frames=256
             )
 
-        def run(self, stop):
-            if not super().run(stop):
-                return False
-            spectrum = self.picture.visited.copy()
+        def _make_picture(self):
+            picture = super()._make_picture()
+            spectrum = picture.visited.copy()
             waveform = spectrum.copy()
             spectrum[1] = False
             waveform[2] = False
-            self.picture = dataclasses.replace(
-                self.picture, count=spectrum, sample_count=waveform
-            )
-            return True
+            return dataclasses.replace(picture, count=spectrum, sample_count=waveform)
 
     panel = BrowserPanel(overview_provider=Cached)
     try:
