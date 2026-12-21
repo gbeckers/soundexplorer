@@ -10,18 +10,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 pytest.importorskip("yaml")
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QMessageBox
 
 from sound import Channel, Segment, Sidecar, load_sidecar, open_sound, write_sidecar
 from soundexplorer.editor import EditorWindow
 from soundexplorer.inspector import InspectorWindow
 
 CEST = timezone(timedelta(hours=2))
-
-
-@pytest.fixture(scope="module")
-def app():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

@@ -3,10 +3,47 @@
 from __future__ import annotations
 
 import struct
+import threading
 from pathlib import Path
 
 import numpy as np
 import pytest
+
+
+@pytest.fixture(scope="session")
+def _application():
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def app(_application):
+    """Dispose of each test's widgets while the Qt application is still alive."""
+    from PySide6.QtCore import QEvent
+
+    existing = set(_application.topLevelWidgets())
+    threads = set(threading.enumerate())
+    yield _application
+
+    # Closing normally hides a window. Delete it and its children before Qt
+    # shuts down, without triggering discard prompts in unfinished editors.
+    for widget in _application.topLevelWidgets():
+        if (
+            widget not in existing
+            and widget.parent() is None
+            and type(widget).__module__.startswith("soundexplorer.")
+        ):
+            widget.deleteLater()
+    _application.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+    # Tests must close recording windows or release embedded panels themselves.
+    leaked = [
+        thread
+        for thread in threading.enumerate()
+        if thread not in threads and thread.name == "sound-browser-scan"
+    ]
+    assert not leaked, f"Browser scan workers still running after test: {leaked}"
 
 
 def chunk(fourcc: bytes, body: bytes) -> bytes:

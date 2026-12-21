@@ -17,11 +17,6 @@ from sound import write_sidecar
 from soundexplorer.inspector import InspectorWindow
 
 
-@pytest.fixture(scope="module")
-def app():
-    return QApplication.instance() or QApplication([])
-
-
 @pytest.fixture
 def wav(make_wav):
     return make_wav(
