@@ -39,11 +39,6 @@ from soundexplorer.browser import (
 from soundexplorer.explorer import _BROWSER_TAB, _INFO_TAB, ExplorerWindow
 
 
-@pytest.fixture(scope="module")
-def app():
-    return QApplication.instance() or QApplication([])
-
-
 @pytest.fixture
 def wav(make_wav):
     t = np.arange(96000) / 48000

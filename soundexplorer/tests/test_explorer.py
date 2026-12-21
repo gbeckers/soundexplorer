@@ -9,15 +9,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 pytest.importorskip("yaml")
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QMessageBox
 
 from sound import load_sidecar, open_sound, write_sidecar
 from soundexplorer.explorer import _EDITOR_TAB, _INFO_TAB, ExplorerWindow
-
-
-@pytest.fixture(scope="module")
-def app():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture
@@ -110,8 +105,11 @@ def test_selecting_a_file_shows_its_info(app, folder):
 
 def test_a_file_argument_opens_its_folder_and_selects_it(app, folder):
     window = ExplorerWindow(folder / "day1" / "rec2.wav")
-    assert window.root == folder / "day1"
-    assert [p.name for p in window.selected_paths()] == ["rec2.wav"]
+    try:
+        assert window.root == folder / "day1"
+        assert [p.name for p in window.selected_paths()] == ["rec2.wav"]
+    finally:
+        window.close()
 
 
 def test_tabs_are_filled_only_when_looked_at(app, folder):

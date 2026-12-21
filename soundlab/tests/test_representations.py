@@ -8,7 +8,11 @@ import pytest
 
 import sound
 import soundlab as sl
-from soundlab.representations import peak_frequency, spectrogram
+from soundlab.representations import (
+    peak_frequency,
+    spectrogram,
+    spectrogram_from_frames,
+)
 
 BOX = sl.SpectrogramSettings(
     window_ms=8, hop_fraction=0.5, window="boxcar", max_bin_spacing=None
@@ -224,3 +228,97 @@ def test_annotation_does_not_limit_search_or_channels():
         a.peak_frequency.values, peak_frequency(a.spectrogram).values
     )
     assert np.all(a.peak_frequency.values < 150)
+
+
+@pytest.mark.parametrize(
+    "name", ["hann", "hamming", "blackman", "boxcar", "gaussian_praat"]
+)
+@pytest.mark.parametrize("spacing", [None, 50])
+def test_explicit_and_named_windows_agree(name, spacing):
+    data = np.random.default_rng(42).normal(size=(919, 2))
+    settings = sl.SpectrogramSettings(window=name, max_bin_spacing=spacing)
+    expected = spectrogram(data, 44100, settings)
+    grid = expected.grid
+    actual = spectrogram_from_frames(
+        data,
+        44100,
+        window=grid.coefficients(),
+        hop_frames=np.int64(grid.hop_frames),
+        fft_frames=np.int32(grid.fft_frames),
+    )
+    np.testing.assert_array_equal(actual.times, expected.times)
+    np.testing.assert_array_equal(actual.frequencies, expected.frequencies)
+    np.testing.assert_array_equal(actual.psd, expected.psd)
+
+
+@pytest.mark.parametrize("fft", [5, 6, 9, 12])
+def test_asymmetric_window_centres_and_psd(fft):
+    # Three leftover samples give one unused sample on the left and two on the right.
+    samples = np.arange(16, dtype=float)
+    window = np.array([0.0, -1.0, 0.0, 0.0, 2.0])
+    spg = spectrogram_from_frames(
+        samples, 1000, window=window, hop_frames=4, fft_frames=fft
+    )
+    starts = np.array([1, 5, 9])
+    np.testing.assert_allclose(spg.times, (starts + 17 / 5) / 1000)
+    np.testing.assert_allclose(spg.frequencies, np.arange(fft // 2 + 1) * 1000 / fft)
+    for i, start in enumerate(starts):
+        # Only indices 1 and 4 contribute. Their phase difference is three samples.
+        a, b = -samples[start + 1], 2 * samples[start + 4]
+        expected = (
+            a * a + b * b + 2 * a * b * np.cos(6 * np.pi * spg.frequencies / 1000)
+        ) / 5000
+        expected[(spg.frequencies > 0) & (spg.frequencies < 500)] *= 2
+        np.testing.assert_allclose(spg.psd[i, :, 0], expected, atol=1e-15)
+    window[:] = 0
+    np.testing.assert_array_equal(spg.grid.coefficients(), [0, -1, 0, 0, 2])
+    assert len({spg.grid, spg.grid}) == 1
+
+
+@pytest.mark.parametrize("scale", [1e-250, 1e250])
+def test_explicit_window_scale_cancels(scale):
+    with np.errstate(over="raise", invalid="raise", divide="raise"):
+        spg = spectrogram_from_frames(
+            np.ones(4), 1000, window=np.full(4, scale), hop_frames=4, fft_frames=4
+        )
+    np.testing.assert_allclose(spg.times, [0.0015])
+    np.testing.assert_allclose(spg.psd[0, :, 0], [0.004, 0, 0])
+
+
+@pytest.mark.parametrize(
+    "window",
+    [
+        [],
+        [1, 2, 3],
+        "hann",
+        np.ones((4, 1)),
+        np.zeros(4),
+        [0, 0, 1, np.inf],
+        [1, 1, 1, np.nan],
+        [1j] * 4,
+    ],
+)
+def test_bad_explicit_window(window):
+    with pytest.raises(ValueError, match="window"):
+        spectrogram_from_frames(
+            np.ones(8), 8000, window=window, hop_frames=1, fft_frames=8
+        )
+
+
+@pytest.mark.parametrize(
+    "hop,fft,error",
+    [
+        (0, 4, ValueError),
+        (5, 8, ValueError),
+        (1, 3, ValueError),
+        (True, 4, TypeError),
+        (1, np.bool_(False), TypeError),
+        (1.0, 4, TypeError),
+        (1, 4.0, TypeError),
+    ],
+)
+def test_bad_explicit_counts(hop, fft, error):
+    with pytest.raises(error):
+        spectrogram_from_frames(
+            np.ones(8), 8000, window=np.ones(4), hop_frames=hop, fft_frames=fft
+        )
