@@ -42,6 +42,8 @@ See [Analytical spectrograms and peak frequencies](representations.md).
 
 .. autofunction:: soundlab.representations.spectrogram
 
+.. autofunction:: soundlab.representations.spectrogram_from_frames
+
 .. autoclass:: soundlab.Spectrogram
    :members:
 

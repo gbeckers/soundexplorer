@@ -1,7 +1,13 @@
 """Analytical representations of finite acoustic events."""
 
 from .contour import Contour, peak_frequency
-from .spectrogram import Spectrogram, SpectrogramGrid, SpectrogramSettings, spectrogram
+from .spectrogram import (
+    Spectrogram,
+    SpectrogramGrid,
+    SpectrogramSettings,
+    spectrogram,
+    spectrogram_from_frames,
+)
 from .spectrum import Spectrum
 
 __all__ = [
@@ -12,4 +18,5 @@ __all__ = [
     "Spectrum",
     "peak_frequency",
     "spectrogram",
+    "spectrogram_from_frames",
 ]

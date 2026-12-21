@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import operator
 from dataclasses import dataclass
 
 import numpy as np
@@ -20,6 +21,15 @@ def _positive(value: float, name: str) -> float:
     if value <= 0:
         raise ValueError(f"{name} must be positive")
     return value
+
+
+def _frames(value: int, name: str) -> int:
+    if isinstance(value, (bool, np.bool_)):
+        raise TypeError(f"{name} must be an integer frame count")
+    try:
+        return operator.index(value)
+    except TypeError as exc:
+        raise TypeError(f"{name} must be an integer frame count") from exc
 
 
 @dataclass(frozen=True)
@@ -64,10 +74,10 @@ class SpectrogramSettings:
 
 @dataclass(frozen=True)
 class SpectrogramGrid:
-    """Resolved sampling rate, taper and integer sample counts."""
+    """Resolved rate, taper name or explicit coefficient tuple, and sample counts."""
 
     samplerate: float
-    window: str
+    window: str | tuple[float, ...]
     window_frames: int
     hop_frames: int
     fft_frames: int
@@ -75,6 +85,8 @@ class SpectrogramGrid:
     def coefficients(self) -> Array:
         """Return the unscaled taper. Gaussian duration is its full physical length."""
         n = self.window_frames
+        if isinstance(self.window, tuple):
+            return np.asarray(self.window, dtype=np.float64)
         if self.window == "boxcar":
             return np.ones(n)
         if self.window == "gaussian_praat":
@@ -147,6 +159,42 @@ def spectrogram(
     return _transform(samples, settings.resolve(samplerate))
 
 
+def spectrogram_from_frames(
+    samples: ArrayLike,
+    samplerate: float,
+    *,
+    window: ArrayLike,
+    hop_frames: int,
+    fft_frames: int,
+) -> Spectrogram:
+    """Compute a one-sided PSD using an explicit taper and exact frame counts.
+
+    Supply real amplitudes and the effective sample rate in Hz as for
+    spectrogram(). The window is a finite, nonzero vector of at least four
+    coefficients. The hop ranges from one sample to the window length.
+    The FFT length may be odd or even and must cover the entire window.
+    Window times use the energy centre of the supplied coefficients.
+    """
+    rate = _positive(samplerate, "samplerate")
+    hop = _frames(hop_frames, "hop_frames")
+    fft = _frames(fft_frames, "fft_frames")
+    taper = np.asarray(window)
+    if taper.ndim != 1 or taper.dtype.kind not in "iuf":
+        raise ValueError("window must be a vector of real coefficients")
+    taper = taper.astype(np.float64, copy=False)
+    width = len(taper)
+    if width < 4:
+        raise ValueError("window must span at least four samples")
+    if not np.all(np.isfinite(taper)) or not np.any(taper):
+        raise ValueError("window must be finite and have nonzero energy")
+    if not 1 <= hop <= width:
+        raise ValueError("hop_frames must be between one and the window length")
+    if fft < width:
+        raise ValueError("fft_frames must be at least the window length")
+    grid = SpectrogramGrid(rate, tuple(taper.tolist()), width, hop, fft)
+    return _transform(samples, grid)
+
+
 def _transform(samples: ArrayLike, grid: SpectrogramGrid) -> Spectrogram:
     data = np.asarray(samples)
     if data.ndim == 1:
@@ -164,6 +212,11 @@ def _transform(samples: ArrayLike, grid: SpectrogramGrid) -> Spectrogram:
     first = ((len(data) - width) % step) // 2
     frames = np.lib.stride_tricks.sliding_window_view(data, width, axis=0)[first::step]
     taper = grid.coefficients()
+    if isinstance(grid.window, tuple):
+        # A common power of two cancels from the PSD and energy centre.
+        # Scale before squaring to handle very large or small coefficients.
+        _, exponent = np.frexp(np.max(np.abs(taper)))
+        taper = np.ldexp(taper, -exponent)
     energy = taper @ taper
     centre = np.average(np.arange(width), weights=taper**2)
     times = (first + np.arange(len(frames)) * step + centre) / grid.samplerate

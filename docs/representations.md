@@ -27,6 +27,37 @@ The standalone function accepts a mono vector or an array shaped
 taken literally, so use `Analysis` for the conversion of native PCM codes.
 Arrays in the results are read-only float64 and survive closure of the source.
 
+## Exact frame counts and custom windows
+
+Use `spectrogram_from_frames` when a protocol specifies the window
+coefficients, hop and FFT length in samples. For example, the following
+analysis uses a symmetric Kaiser window and the tone above.
+
+```python
+from soundlab.representations import spectrogram_from_frames
+
+window = np.kaiser(301, beta=8)
+custom = spectrogram_from_frames(
+    samples, samplerate=fs, window=window, hop_frames=75, fft_frames=511
+)
+assert custom.psd.shape == (60, 256, 1)
+np.testing.assert_array_equal(custom.grid.coefficients(), window)
+```
+
+Supply a finite real vector of at least four coefficients with nonzero
+energy. Its length determines the window duration. The integer hop must
+be between one and the window length, inclusive. The FFT length can be
+any integer at least as large as the window length. Set it equal to the
+window length to disable padding. For an odd FFT length the final bin
+lies below Nyquist and has a negative-frequency partner.
+
+The grid stores a tuple of the supplied float64 coefficients in
+`grid.window`. For the settings-based function this field holds the window
+name. Both functions use the same complete windows, energy-centre times
+and one-sided PSD scaling. For asymmetric windows the energy centre may
+lie away from the midpoint. The transform uses the coefficients as supplied
+without changing their symmetry or periodicity.
+
 ## Working with episodes
 
 With the development version of `sound` described in
