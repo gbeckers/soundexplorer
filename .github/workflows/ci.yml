@@ -51,12 +51,41 @@ jobs:
         run: |
           python -m pip install "./soundexplorer[test]"
           python -m pip check
+          python -m pip list
+      - name: Keep native Qt diagnostics visible on macOS
+        if: runner.os == 'macOS'
+        run: |
+          # Leave native stderr connected to the log even if pytest aborts.
+          echo 'PYTEST_ADDOPTS=--capture=tee-sys -vv' >> "$GITHUB_ENV"
+          touch "$RUNNER_TEMP/desktop-tests-started"
       - name: Test Sound Explorer
         timeout-minutes: 5
         run: python -I -X faulthandler .github/test_installed.py soundexplorer
       - name: Test Soundlab with the desktop application
         timeout-minutes: 5
         run: python -I -X faulthandler .github/test_installed.py soundlab
+
+      - name: Collect Python crash reports from this run
+        if: failure() && runner.os == 'macOS'
+        run: |
+          marker="$RUNNER_TEMP/desktop-tests-started"
+          reports="$RUNNER_TEMP/python-crashes"
+          test -f "$marker" || exit 0
+          mkdir -p "$reports"
+          for directory in "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports; do
+            if [[ -d "$directory" ]]; then
+              find "$directory" -maxdepth 1 -type f -newer "$marker" \
+                \( -iname 'python*.ips' -o -iname 'python*.crash' \) \
+                -exec cp {} "$reports/" \;
+            fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: failure() && runner.os == 'macOS'
+        with:
+          name: macos-python-${{ matrix.python }}-crashes-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/python-crashes/
+          if-no-files-found: ignore
+          retention-days: 7
 
   quality:
     name: Lint, types and documentation

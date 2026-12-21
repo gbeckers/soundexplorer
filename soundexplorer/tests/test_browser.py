@@ -834,6 +834,51 @@ def test_explorer_browses_what_is_selected_when_looked_at(app, wav):
     window.close()
 
 
+def test_explorer_opens_info_during_a_scan(app, wav, monkeypatch):
+    """Populate the inspector as a real overview starts, even on a fast machine."""
+    import threading
+
+    from soundexplorer._complete import GridJob
+    from soundexplorer.inspector import InfoPanel
+
+    started = threading.Event()
+    resume = threading.Event()
+    run = GridJob.run
+    populate = InfoPanel._populate
+
+    def scan(job, stop):
+        started.set()
+        if not resume.wait(5):
+            raise TimeoutError("Inspector did not start populating")
+        return run(job, stop)
+
+    def inspect(panel, info):
+        resume.set()
+        populate(panel, info)
+
+    monkeypatch.setattr(GridJob, "run", scan)
+    monkeypatch.setattr(InfoPanel, "_populate", inspect)
+    window = ExplorerWindow(wav.parent)
+    try:
+        for _ in range(3):
+            started.clear()
+            resume.clear()
+            assert window.select_path(wav)
+            assert started.wait(5)
+            worker = window.browser.view._worker
+            window.tabs.setCurrentIndex(_INFO_TAB)
+            assert resume.is_set()
+            assert window.info.path == wav and window.info.tree.topLevelItemCount()
+            window.tabs.setCurrentIndex(_BROWSER_TAB)
+            assert window.browser.view._worker is worker
+            assert window.browser.view.finish()
+            window.tree.clearSelection()
+            assert not worker.is_alive()
+    finally:
+        resume.set()
+        window.close()
+
+
 # --- a Sound that is given, and browse() ----------------------------------
 
 
