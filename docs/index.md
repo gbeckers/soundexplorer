@@ -1,37 +1,35 @@
 # soundexplorer and soundlab
 
 **Sound Explorer** lets you browse, listen to and annotate long recordings.
-**Soundlab** finds event boundaries in audio. Use it [in Python](lab.md#in-python)
-or install its optional desktop application to review and edit the results
-in Sound Explorer.
+**Soundlab** provides Python tools for finding and measuring sounds.
+Its optional desktop application adds song and syllable review to Sound
+Explorer.
 
-A night in the forest is easily ten hours and ten gigabytes, often cut into
-several files by the recorder. These programs treat such a recording as one
-thing. Only the part you look at is read, so a recording of a night opens as
-quickly as one of a second, and nothing is converted, copied or cached on the
-way.
+A recorder may split a night of audio across several files. Describe them
+in a [sidecar](editor.md) to browse them as one recording. You can zoom
+from the whole night to a single call without converting the audio first.
 
 ![The browser showing an hour of a recording](images/browser-overview.png)
 
 :::{note}
-The programs are in an early stage. They are in daily use by the author, but
-names, file formats and behaviour can still change between versions. Audio
-files are never modified: everything that is written goes into small text
-files next to them.
+Both packages are in alpha. Names, file formats and behaviour may change.
+Browsing and annotating leave the audio unchanged. When saving a selection,
+check the destination audio and sidecar before confirming replacement.
 :::
 
-## Where to go
+## Getting started
 
-- New here: [Installing](installing.md), then
-  [Using the explorer](explorer.md) for a folder of recordings, or
-  [Using the sound browser](browser.md) for one recording.
-- Recordings of several files, wrong clocks, names of channels:
-  [Describing a recording](editor.md).
-- What is in a file: [Using the inspector](inspector.md).
-- Marking many sounds exactly, for bioacoustics:
-  [Using the sound lab](lab.md).
-- Analysing recordings in Python: the [sound](https://github.com/gbeckers/sound) library, on which
-  these programs are built.
+Choose an [installation](installing.md) or see the [release notes](releases.md).
+
+- **Explore recordings.** [Browse a folder](explorer.md), [listen to and
+  annotate a recording](browser.md) or [inspect file metadata](inspector.md).
+- **Review songs.** [Use the Soundlab desktop tools](lab.md) to mark songs,
+  check proposed syllable boundaries or label intervals manually.
+- **Analyse audio in Python.** [Find events](lab.md#in-python), extract
+  [episodes](episodes.md), compute [spectrograms and peak frequencies](representations.md)
+  and [measure spectra and contours](features.md). These tools work without Qt.
+- **Build an application.** [Embed the browser](embedding.md) or consult
+  the [Python reference](api.md).
 
 ```{toctree}
 :caption: soundexplorer
@@ -61,6 +59,13 @@ boundaries
 
 embedding
 api
+releases
+```
+
+```{toctree}
+:caption: Design proposals
+:maxdepth: 1
+
 vocalization-workflow
 annotation-proposal
 ```

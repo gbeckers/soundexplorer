@@ -3,7 +3,11 @@
 Browse folders of recordings, inspect spectrograms and oscillograms, and
 listen to individual calls or a whole night of sound. You can measure times,
 frequencies and levels, annotate events and describe a recording that spans
-several files. Your original audio files stay unchanged.
+several files. Browsing and annotating leave the audio unchanged.
+
+When saving a selection as WAVE, check both filenames in the confirmation
+dialog. Replacing an export can also replace or remove its `.sound.yaml`
+sidecar. Choose a new name to keep the previous export and its metadata.
 
 ## Getting started
 
@@ -24,7 +28,8 @@ See the [browser guide](https://github.com/gbeckers/soundexplorer/blob/main/docs
 - `sound-inspector [FILE]` shows the information stored in an audio file.
 - `sound-editor [FILE]` edits the recording description in a sidecar file.
 
-Sound Explorer uses the [sound](https://github.com/gbeckers/sound) library.
+Sound Explorer uses the [sound](https://github.com/gbeckers/sound) library
+(`>=0.3.1,<0.4`), installed automatically by pip.
 See the [installation guide](https://github.com/gbeckers/soundexplorer/blob/main/docs/installing.md)
 for development instructions and the optional Soundlab analysis tools.
 

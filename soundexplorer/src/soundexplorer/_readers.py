@@ -164,11 +164,13 @@ class _Saver(threading.Thread):
         *,
         fill: float | None,
         overwrite: bool,
+        check_destination: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(daemon=True)
         self.source, self.target = source, target
         self.frames = (start, stop)
         self.fill, self.overwrite = fill, overwrite
+        self._check_destination = check_destination
         self.result: WriteResult | None = None
         self.done, self.total = 0, stop - start
         self.error = ""
@@ -182,6 +184,11 @@ class _Saver(threading.Thread):
         self.done = done
         if self._stop_asked.is_set():
             raise _Stopped
+        # The first block is staged under sound's paired-save lock. Check the
+        # confirmed files here, then sound guards them through publication.
+        if self._check_destination is not None:
+            self._check_destination()
+            self._check_destination = None
 
     def run(self) -> None:
         try:

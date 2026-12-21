@@ -13,7 +13,6 @@ from PySide6.QtGui import QAction, QKeySequence, QMouseEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QFileDialog,
     QFormLayout,
     QFrame,
     QGroupBox,
@@ -47,6 +46,7 @@ from sound import (
 )
 
 from . import _annotation_ui
+from ._exports import choose_export
 from ._navigation import Selection, playback_page
 from ._player import Feed, Player
 from ._readers import Source, _Saver
@@ -685,17 +685,27 @@ class BrowserPanel(QStackedWidget):
         if answer is not None and answer != (annotation.label, annotation.note):
             self.edit_annotation(index, *answer)
 
-    def export_raven(self, target: str | Path) -> bool:
+    def export_raven(self, target: str | Path, *, overwrite: bool = False) -> bool:
         """Write the annotations as a selection table of Raven; returns whether.
 
         As :func:`sound.write_raven_selections` does it: in seconds and hertz
         by the sample rate that the files state, which is what Raven reads.
+        Use a .txt destination. Pass overwrite=True to replace an existing table.
         """
         if self.external_annotations or self.sound is None or not self.annotations:
             return False
         target = Path(target)
         try:
-            write_raven_selections(target, self.annotations, self.sound)
+            if (
+                self.annotations_file is not None
+                and target.exists()
+                and self.annotations_file.exists()
+                and target.samefile(self.annotations_file)
+            ):
+                raise ValueError("Choose a destination other than the annotation file.")
+            write_raven_selections(
+                target, self.annotation_document, self.sound, overwrite=overwrite
+            )
         except (OSError, ValueError) as e:
             QMessageBox.warning(
                 self, "Export annotations for Raven", f"Nothing was written.\n\n{e}"
@@ -721,14 +731,11 @@ class BrowserPanel(QStackedWidget):
         suggestion = raven_selections_path(
             self.annotations_file if self.variant or source is None else source
         )
-        name, _ = QFileDialog.getSaveFileName(
-            self,
-            "Export annotations for Raven",
-            str(suggestion),
-            "Raven selection tables (*.txt)",
+        export = choose_export(
+            self, "Export annotations for Raven", suggestion, wave=False, source=source
         )
-        if name:
-            self.export_raven(name)
+        if export is not None:
+            self.export_raven(export.target, overwrite=export.overwrite)
 
     # --- saving ----------------------------------------------------------
 
@@ -743,17 +750,12 @@ class BrowserPanel(QStackedWidget):
             seconds = (view._origin() + seconds) % 86400
         when = _clock(seconds, 1).replace(":", "")
         stem = self.source.save_stem
-        name, _ = QFileDialog.getSaveFileName(
-            self,
-            "Save selection as",
-            str(stem.with_name(f"{stem.name}_{when.zfill(6)}.wav")),
-            "WAVE files (*.wav)",
+        suggestion = stem.with_name(f"{stem.name}_{when.zfill(6)}.wav")
+        export = choose_export(
+            self, "Save selection as", suggestion, wave=True, source=sound.source_path
         )
-        if not name:
+        if export is None:
             return
-        target = Path(name)
-        if not target.suffix:
-            target = target.with_suffix(".wav")
         fill = None
         start, stop = self._frames_selected()
         covered = sum(
@@ -769,8 +771,7 @@ class BrowserPanel(QStackedWidget):
             if answer != QMessageBox.StandardButton.Yes:
                 return
             fill = 0
-        # The dialog has asked about a file that exists; not about a sidecar.
-        self.save_selection(target, overwrite=target.exists(), fill=fill)
+        self._start_save(export.target, export.overwrite, fill, export.check)
 
     def _frames_selected(self) -> tuple[int, int]:
         assert self.view.selection is not None
@@ -784,9 +785,20 @@ class BrowserPanel(QStackedWidget):
         """Start writing the selected time to ``target``; returns whether it did.
 
         All channels and all frequencies are written, as
-        :meth:`sound.Sound.write` does it. The writing goes on while a window
+        :meth:`sound.Sound.write` does it. Passing ``overwrite=True`` permits
+        replacing the destination audio and replacing or removing its sidecar
+        without a dialog. The writing goes on while a window
         shows how far it is; :attr:`saved` is emitted when the file is there.
         """
+        return self._start_save(Path(target), overwrite, fill)
+
+    def _start_save(
+        self,
+        target: Path,
+        overwrite: bool,
+        fill: float | None,
+        check_destination: Callable[[], None] | None = None,
+    ) -> bool:
         if self.sound is None or self.source is None or self.view.selection is None:
             return False
         if self._saver is not None:
@@ -795,10 +807,16 @@ class BrowserPanel(QStackedWidget):
         self._saved = ""
         self._saved_selection = self.view.selection
         self._saver = _Saver(
-            self.source, Path(target), start, stop, fill=fill, overwrite=overwrite
+            self.source,
+            target,
+            start,
+            stop,
+            fill=fill,
+            overwrite=overwrite,
+            check_destination=check_destination,
         )
         self._saving = QProgressDialog(
-            f"Saving to {Path(target).name}…", "Stop", 0, 1000, self
+            f"Saving to {target.name}…", "Stop", 0, 1000, self
         )
         self._saving.setWindowTitle("Save selection as")
         self._saving.setWindowModality(Qt.WindowModality.WindowModal)

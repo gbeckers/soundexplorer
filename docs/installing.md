@@ -1,7 +1,10 @@
 # Installing
 
 Use Python 3.12 or newer. Choose one of the following installations from PyPI.
-Both packages require `sound>=0.3.0,<0.4`. Pip installs it automatically.
+Pip installs the appropriate version of [sound](https://github.com/gbeckers/sound)
+automatically. Soundlab alone accepts `sound>=0.3.0,<0.4`. Sound Explorer
+and `soundlab[gui]` require `sound>=0.3.1,<0.4` for Raven export and
+source file protection.
 
 **Soundlab for Python** provides the analysis functions for notebooks,
 scripts and batch jobs. It requires NumPy and [sound](https://github.com/gbeckers/sound)

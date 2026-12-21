@@ -11,8 +11,9 @@ Programs for scientists and nature recordists who work with audio recordings, bu
   The optional desktop application adds these tools to Sound Explorer.
 
 > **Status: alpha.** The programs are in daily use by the author, but names, file formats and behavior can still 
-> change between versions; soundlab most of all. Audio files are never modified: everything that is written goes into 
-> small text files next to them.
+> change between versions. Browsing and annotating leave the audio unchanged.
+> Saving a selection writes audio. Check the destination before confirming
+> replacement, including any matching `.sound.yaml` sidecar.
 
 ![The explorer with a recording of a night selected](docs/images/explorer-overview.png)
 
@@ -68,12 +69,16 @@ In [Python](docs/lab.md#in-python), use `snapped` to refine one interval or
 `split_into` to find the individual events in it. The resulting annotations
 record the search region, settings and background used for the calculation.
 
+For measurements, extract an [episode](docs/episodes.md) with optional
+surrounding audio. Use `Analysis` to compute a [spectrogram, mean spectrum
+or peak frequency contour](docs/representations.md). The [feature functions](docs/features.md)
+also work directly on arrays, without a desktop environment.
+
 With the `gui` extra, `soundlab` opens the explorer with an **annotation mode**: draw a rough box
 around a sound and its start and stop are found in the sound; label it from
 the keyboard; split a trill into its elements with one key; mark songs,
-the syllables in them, and noise. Each annotation keeps the settings, the
-background level and the rough box its edges were found with, so that they
-can be found again exactly. See [Using the sound lab](docs/lab.md).
+the syllables in them, and noise. Automatic annotations record the settings, background level
+and search region used to estimate their boundaries. See [Using the sound lab](docs/lab.md).
 
 Annotations made in the lab are shown in soundexplorer as they are, with
 their levels and parts, and what soundexplorer changes leaves the rest in
@@ -130,6 +135,9 @@ play. The [browser guide](docs/browser.md) has the rest.
 - [Describing a recording](docs/editor.md)
 - [Using the inspector](docs/inspector.md)
 - [Using the sound lab](docs/lab.md)
+- [Analysis episodes](docs/episodes.md), [spectrograms](docs/representations.md) and [features](docs/features.md)
+- [Embedding the browser](docs/embedding.md)
+- [Release notes](docs/releases.md)
 
 Reading recordings in your own Python programs is what the
 [sound](https://github.com/gbeckers/sound) library is for.

@@ -67,6 +67,22 @@ Frequency coordinates in the view are Hz.
 Keep handlers for `view.changed` lightweight. Pointer motion, scan progress
 and intermediate changes during a recording switch can all trigger it.
 
+## Saving a selection and exporting annotations
+
+`panel.save_selection("excerpt.wav")` returns whether the background write
+started. Listen for `panel.saved` to learn when the file is ready. If you
+need to wait for an active write, `panel.finish_saving(timeout=30.0)` waits
+up to 30 seconds. A timeout does not cancel the write.
+
+For annotations managed by the browser, `panel.export_raven("calls.txt")`
+returns whether it wrote the table. Supply the `.txt` extension explicitly.
+The browser cannot export host-managed annotations through this method.
+
+Both methods default to `overwrite=False`. If your application passes
+`overwrite=True`, obtain confirmation first. For WAVE exports include the
+matching sidecar in that confirmation. Saving `excerpt.wav` can replace or
+remove `excerpt.sound.yaml` even if the audio file did not exist.
+
 ## Annotations and tools
 
 By default, the panel automatically looks for the annotation document associated with

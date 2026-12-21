@@ -13,7 +13,9 @@ For scripts and notebooks, install the library with Python 3.12 or newer.
 python -m pip install soundlab
 ```
 
-For interactive annotation, see the optional desktop application below.
+This installs NumPy and `sound>=0.3.0,<0.4`. You can run the examples
+below without Qt. For interactive annotation, see the optional desktop
+application below.
 
 ## In Python
 
@@ -70,6 +72,7 @@ frequency contour. These functions accept arrays directly.
 ## Optional desktop application
 
 The `gui` extra installs Sound Explorer and Qt alongside the analysis library.
+Sound Explorer requires `sound>=0.3.1,<0.4` for export safety.
 
 ```sh
 python -m pip install "soundlab[gui]"

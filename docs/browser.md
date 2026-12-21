@@ -329,6 +329,16 @@ octaves down. A new speed counts from the next time that playing starts.
 **File ▸ Save selection as…** (Ctrl+Shift+S) writes what is selected to a new
 WAVE file. The recording itself is never changed.
 
+If you enter `morning`, the browser adds `.wav`. It also accepts `.wave` and
+`.bwf`. Before saving, it checks both the audio filename and the matching
+sidecar, even if only one of them exists.
+
+**Check the filenames before confirming replacement.** For example, saving
+`morning.wav` can replace or remove `morning.sound.yaml`. The old sidecar
+might contain calibration or describe several files. Its contents are lost
+if you proceed. Choose **Cancel** and use a new name to keep both files.
+The browser refuses to replace source files of the open recording.
+
 - **What is written**: the selected time, of all channels and of all
   frequencies. A band of frequencies in the selection is not cut out: the
   file holds the sound as it was recorded.
@@ -344,13 +354,17 @@ WAVE file. The recording itself is never changed.
 - **A sidecar next to it**, with the same name and `.sound.yaml`, is written
   if there is something that a WAVE file cannot say, such as the time zone,
   the unit of a channel, or the microphones. Keep the two together. Without
-  anything of the kind there is only the WAVE file.
+  anything of the kind the export needs no sidecar.
 - **Gaps**: if nothing was recorded in a part of the selection, you are asked
   whether to write silence there.
 
-A long selection takes a moment; a window shows how far it is and has a
-**Stop** button, which leaves nothing behind. When the file is there, the
-status line says so. In the explorer the new file appears in the list if it
+Use **Stop** in the progress window to cancel a long save. The status
+line reports when the export is complete. A hidden file ending in `.lock`
+can remain after saving audio, annotations or a Raven table. The `sound`
+library uses it to coordinate writers. Its presence alone does not mean
+that a save is still running.
+
+In the explorer the new file appears in the list if it
 is in the folder that is shown.
 
 To make one file of a recording that consists of several, select all of it,
@@ -410,6 +424,11 @@ Export annotations for Raven…**. It writes a selection table,
 recording; the label is in its **Label** column and the note in **Note**.
 The table is a copy for Raven: the annotations file stays what the browser
 reads and writes, so export again after you change annotations.
+The browser adds `.txt` if you omit the extension and rejects other
+extensions. It asks before replacing an existing table. A recording and
+its sidecar can suggest the same table name even when their annotations
+differ. Use distinct names to keep both exports.
+
 Raven export requires intervals. If the document contains any points,
 the browser explains why it cannot export them and leaves the target untouched.
 

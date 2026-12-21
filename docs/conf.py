@@ -5,10 +5,17 @@ from importlib import metadata
 project = "soundexplorer"
 author = "Gabriël Beckers"
 copyright = "2026, Gabriël Beckers"
-try:
-    release = metadata.version("soundexplorer")
-except metadata.PackageNotFoundError:  # a source tree that is not installed
-    release = ""
+
+
+def package_title(name: str) -> str:
+    """Show each installed package's own version in the shared manual."""
+    try:
+        return f"{name} {metadata.version(name)}"
+    except metadata.PackageNotFoundError:
+        return name
+
+
+release = f"{package_title('soundexplorer')} and {package_title('soundlab')}"
 version = release
 
 extensions = [
@@ -37,4 +44,4 @@ intersphinx_mapping = {
 }
 
 html_theme = "furo"
-html_title = f"soundexplorer and soundlab {release}".strip()
+html_title = release
