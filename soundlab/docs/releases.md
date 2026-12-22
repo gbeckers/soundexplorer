@@ -1,6 +1,6 @@
 # Release notes
 
-This release is in preparation. See [Installing](installing.md).
+See [Installing](installing.md) for setup instructions.
 
 ## Soundlab 0.2.0
 

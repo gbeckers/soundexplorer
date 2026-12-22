@@ -44,7 +44,7 @@ dev = [
 soundlab = "soundlab._launch:lab"
 
 [project.urls]
-Documentation = "https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/index.md"
+Documentation = "https://soundlab.readthedocs.io/en/latest/"
 Homepage = "https://github.com/gbeckers/soundexplorer"
 Issues = "https://github.com/gbeckers/soundexplorer/issues"
 
