@@ -6,8 +6,9 @@ Programs for scientists and nature recordists who work with audio recordings, bu
 - **soundexplorer**: browse folders of recordings, look at spectrograms and oscillograms of recordings of any length, 
   listen, measure times, frequencies and levels, describe recordings with sidecars, and mark what you find. It is meant 
   to stay small: efficient viewing of large collections of large recordings, without many analysis functions.
-- **soundlab** is a Python library for bioacoustic analysis. Refine the
-  boundaries of a call or split a trill into syllables in a script or notebook.
+- **soundlab** is a Python library for bioacoustic analysis. Compute
+  spectrograms and frequency contours, measure acoustic features or find
+  the boundaries of calls in scripts and notebooks.
   The optional desktop application adds these tools to Sound Explorer.
 
 > **Status: alpha.** The programs are in daily use by the author, but names, file formats and behavior can still 
@@ -65,7 +66,10 @@ each channel is. See [Describing a recording](soundexplorer/docs/editor.md) and
 
 ## What is in soundlab
 
-In [Python](soundlab/docs/lab.md#in-python), use `snapped` to refine one interval or
+Try [a first analysis](soundlab/docs/analysis.md) with a synthetic call
+or [measure annotated calls](soundlab/docs/annotations.md) in a recording.
+
+To [find events](soundlab/docs/detection.md), use `snapped` to refine one interval or
 `split_into` to find the individual events in it. The resulting annotations
 record the search region, settings and background used for the calculation.
 
@@ -78,7 +82,7 @@ With the `gui` extra, `soundlab` opens the explorer with an **annotation mode**:
 around a sound and its start and stop are found in the sound; label it from
 the keyboard; split a trill into its elements with one key; mark songs,
 the syllables in them, and noise. Automatic annotations record the settings, background level
-and search region used to estimate their boundaries. See [Using the sound lab](soundlab/docs/lab.md).
+and search region used to estimate their boundaries. See [Annotate and review songs](soundlab/docs/lab.md).
 
 Annotations made in the lab are shown in soundexplorer as they are, with
 their levels and parts, and what soundexplorer changes leaves the rest in

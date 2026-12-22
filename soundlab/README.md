@@ -1,9 +1,14 @@
 # Soundlab
 
-Soundlab is a Python library for bioacoustic analysis. Given a rough time
-interval and frequency band, it can refine the boundaries of one call or
-split a trill into syllables. It uses [sound](https://github.com/gbeckers/sound)
-to read recordings and store annotations.
+Soundlab is a Python library for bioacoustic analysis. Compute spectrograms,
+spectra and peak frequency contours, measure acoustic features, or split
+a trill into syllables. Use [sound](https://github.com/gbeckers/sound)
+to read recordings and store annotations. An optional desktop application
+lets you annotate songs and review syllable boundaries.
+
+Try [your first analysis](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/analysis.md)
+with a synthetic call or [measure annotated calls](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/annotations.md)
+in a recording.
 
 ## Installation
 
@@ -16,22 +21,6 @@ python -m pip install soundlab
 This installs NumPy and `sound>=0.3.0,<0.4`. You can run the examples
 below without Qt. For interactive annotation, see the optional desktop
 application below.
-
-## In Python
-
-Use `snap` and `split` for boundary estimates, or `snapped` and `split_into`
-for annotations that record how the estimates were made. This example looks
-for events between 12 and 13 seconds in the first channel of a recording.
-
-```python
-from sound import Annotation, open_sound
-from soundlab import split_into
-
-with open_sound("night.wav") as recording:
-    box = Annotation.of(recording, 12, 13, seconds=True, channel=0)
-    for event in split_into(recording, box):
-        print(event.start, event.stop)  # frame indices
-```
 
 ## Analysis episodes
 
@@ -68,6 +57,23 @@ also shows how to use the standalone functions with NumPy arrays.
 Use [`soundlab.features`](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/features.md) to measure spectral entropy
 and flatness, summarize weighted distributions or describe changes in a
 frequency contour. These functions accept arrays directly.
+
+## Finding events
+
+[Find event boundaries](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/detection.md)
+with `snap` and `split`, or `snapped` and `split_into`
+for annotations that record how the estimates were made. This example looks
+for events between 12 and 13 seconds in the first channel of a recording.
+
+```python
+from sound import Annotation, open_sound
+from soundlab import split_into
+
+with open_sound("night.wav") as recording:
+    box = Annotation.of(recording, 12, 13, seconds=True, channel=0)
+    for event in split_into(recording, box):
+        print(event.start, event.stop)  # frame indices
+```
 
 ## Optional desktop application
 

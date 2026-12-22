@@ -64,7 +64,7 @@ All fields shown inside `boundaries` are required for an automatic result.
 | Field | Meaning |
 | --- | --- |
 | `method` | `snap` takes the outer edges of the events found in the box. `split` returns a separate interval for each event. |
-| `method_version` | Integer 1 identifies the calculation described in [Finding edges](api.md#finding-edges). It is independent of the extension version and package release. |
+| `method_version` | Integer 1 identifies the calculation described in [How segmentation works](segmentation.md). It is independent of the extension version and package release. |
 | `samplerate` | Positive effective rate in Hz used for time-dependent calculations. |
 | `rough` | Original search box. The accepted automatic result lies within it. |
 | `settings` | Complete `SnapSettings.as_dict()` output. |
@@ -206,3 +206,26 @@ if origin:
 These IDs identify historical records. They need no corresponding live
 annotation. The history describes splits and merges only. It cannot
 reconstruct deleted annotations or every intermediate boundary adjustment.
+
+## Segmentation review
+
+When a reviewer marks a song reviewed or excluded, the song's
+`extensions.soundlab.segmentation_review` stores a snapshot of the
+accepted segmentation. Only syllable intervals whose `parent` is the
+song's ID belong to that song. Overlap alone does not establish membership.
+
+| Field | Saved value |
+|---|---|
+| `decision` | `reviewed` or `excluded` |
+| `reason` | Required for an exclusion and absent for a review |
+| `reviewer` | Optional reviewer name |
+| `samplerate` | Effective sample rate in Hz |
+| `song` | The song's accepted box with frame bounds, band and channel |
+| `syllables` | Ordered list of objects with the syllable `id` and accepted `box` |
+
+The [desktop review](lab.md#review-decisions) compares the saved rate,
+song box and linked syllable IDs and boxes with the current values.
+A difference gives **Needs review**. Changes to labels, flags and search
+settings alone leave the decision current. Reopening removes the decision
+and leaves the syllables in place. A review concerns one song's segmentation.
+It makes no claim about the completeness of detection across the recording.

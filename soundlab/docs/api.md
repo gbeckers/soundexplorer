@@ -79,8 +79,8 @@ See [Measuring spectra and contours](features.md) for definitions and examples.
 
 ## Finding edges
 
-Imported from `soundlab`. It is in development: what it finds and its
-settings can change from one version to the next.
+See [finding events in Python](detection.md) for examples and
+[how segmentation works](segmentation.md) for the method and limitations.
 
 ```{eval-rst}
 .. automodule:: soundlab._edges
