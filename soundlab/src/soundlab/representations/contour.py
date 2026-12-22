@@ -18,6 +18,16 @@ class Contour:
     values: Array
     unit: str
 
+    @property
+    def timeaxis(self) -> int:
+        """Index of the time axis in values."""
+        return 0
+
+    @property
+    def channelaxis(self) -> int:
+        """Index of the channel axis in values."""
+        return 1
+
     def __post_init__(self) -> None:
         if (
             self.times.ndim != 1

@@ -79,7 +79,8 @@ np.testing.assert_array_equal(analysis.spectrogram.psd, spg.psd)
 
 mean_psd = analysis.spectrum
 full_band_peak = analysis.peak_frequency
-entropy = spectral_entropy(analysis.spectrogram_unpadded.psd, axis=1)
+unpadded = analysis.spectrogram_unpadded
+entropy = spectral_entropy(unpadded.psd, axis=unpadded.frequencyaxis)
 assert entropy.shape == (37, 1)
 ```
 
@@ -144,6 +145,22 @@ Use `max_bin_spacing=None` or `analysis.spectrogram_unpadded` to keep
 the FFT length equal to W, especially for comparisons of entropy and
 flatness. See [Numerical features](features.md).
 
+## Named axes
+
+Use the read-only axis properties on the representation you are reducing.
+For example, `spg.psd.mean(axis=spg.timeaxis)` gives the PSD in
+`spg.mean_spectrum().psd`. Frequency becomes axis 0 in that spectrum.
+
+| Array | `timeaxis` | `frequencyaxis` | `channelaxis` |
+|---|---|---|---|
+| `Spectrogram.psd` | 0 | 1 | 2 |
+| `Spectrum.psd` | — | 0 | 1 |
+| `Contour.values` | 0 | — | 1 |
+
+Mono results retain the channel axis. In `sound.SpectrogramBlock` an
+integer channel selector drops it, giving `channelaxis=None`. Block power
+is squared peak amplitude and has different scaling from PSD.
+
 ## Comparing with Notelab
 
 [Notelab](https://github.com/gbeckers/notelab/blob/main/docs/measure_calculation.md#spectrogram-sp)
@@ -151,13 +168,10 @@ supplies the preprocessed note samples, window coefficients, hop and
 FFT length to `spectrogram_from_frames`. To compare arrays, match those
 inputs and the effective sample rate first.
 
-| Measurement array | Axes | Frequency axis for `spectral_entropy` |
-|---|---|---|
-| Soundlab `spg.psd` | time, frequency, channel | `axis=1` |
-| Notelab `spg.Pxx` | frequency, time, channel | `axis=0` |
-
-Notelab stores a writable copy with the first two axes exchanged.
-`spg.Pxx.swapaxes(0, 1)` restores Soundlab's order. For entropy and
+Soundlab's read-only `spg.psd` and Notelab's writable `spg.Pxx` both
+use `(time, frequency, channel)`. Compare them directly, without swapping
+axes. Both expose `spg.frequencyaxis` for per-frame reductions.
+For entropy and
 flatness compare the unpadded grids. Notelab also uses Soundlab's
 [feature functions](features.md) for weighted statistics and contour
 summaries. Its [measurement definitions](https://github.com/gbeckers/notelab/blob/main/docs/measure_definitions.md)

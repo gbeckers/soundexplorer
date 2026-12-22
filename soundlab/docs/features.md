@@ -22,7 +22,8 @@ flatness_db = spectral_flatness(power)
 
 All calculations use float64. The default `axis=0` identifies the bins or
 observations to summarize. Each combination of the other axes is independent.
-For power shaped `(time, frequency, channel)`, use `axis=1` to obtain
+For power shaped `(time, frequency, channel)`, use `axis=spg.frequencyaxis`
+(1) on `spg.psd` to obtain
 `(time, channel)` summaries. A single result is a float. Array results are
 read-only and grouped results are frozen dataclasses.
 

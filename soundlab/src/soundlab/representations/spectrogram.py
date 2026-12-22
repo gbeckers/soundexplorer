@@ -109,6 +109,21 @@ class Spectrogram:
     frequencies: Array
     psd: Array
 
+    @property
+    def timeaxis(self) -> int:
+        """Index of the time axis in psd."""
+        return 0
+
+    @property
+    def frequencyaxis(self) -> int:
+        """Index of the frequency axis in psd."""
+        return 1
+
+    @property
+    def channelaxis(self) -> int:
+        """Index of the channel axis in psd."""
+        return 2
+
     def __post_init__(self) -> None:
         if (
             self.times.ndim != 1
@@ -142,7 +157,7 @@ class Spectrogram:
 
     def mean_spectrum(self) -> Spectrum:
         """Average the PSD over windows, independently for each channel."""
-        return Spectrum(self.frequencies, self.psd.mean(axis=0))
+        return Spectrum(self.frequencies, self.psd.mean(axis=self.timeaxis))
 
 
 def spectrogram(

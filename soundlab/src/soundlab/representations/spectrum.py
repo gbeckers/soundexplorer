@@ -12,6 +12,16 @@ class Spectrum:
     frequencies: Array
     psd: Array
 
+    @property
+    def frequencyaxis(self) -> int:
+        """Index of the frequency axis in psd."""
+        return 0
+
+    @property
+    def channelaxis(self) -> int:
+        """Index of the channel axis in psd."""
+        return 1
+
     def __post_init__(self) -> None:
         if (
             self.frequencies.ndim != 1

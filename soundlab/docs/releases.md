@@ -7,6 +7,9 @@ This release is in preparation. See [Installing](installing.md).
 For scripts and notebooks, install `soundlab`. If you use the desktop
 application, install `soundlab[gui]` to include Sound Explorer and Qt.
 
+- Use the [named axes](representations.md#named-axes) on `Spectrogram`,
+  `Spectrum` and `Contour`. Notelab now uses the same spectrogram order.
+  Remove any swap of time and frequency when comparing current arrays.
 - Refine a rough selection with `snap` or split a sequence with `split`.
   Use `snapped` or `split_into` to keep [boundary provenance](boundaries.md)
   with the resulting annotations.

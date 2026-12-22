@@ -47,6 +47,7 @@ See [Analytical spectrograms and peak frequencies](representations.md).
    :members:
 
 .. autoclass:: soundlab.Spectrum
+   :members:
 
 .. autofunction:: soundlab.representations.peak_frequency
 
@@ -55,6 +56,7 @@ See [Analytical spectrograms and peak frequencies](representations.md).
    <span id="soundlab.representations.Contour"></span>
 
 .. autoclass:: soundlab.Contour
+   :members:
 ```
 
 ## Numerical features

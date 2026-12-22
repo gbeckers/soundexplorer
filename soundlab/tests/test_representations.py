@@ -317,3 +317,24 @@ def test_bad_explicit_counts(hop, fft, error):
         spectrogram_from_frames(
             np.ones(8), 8000, window=np.ones(4), hop_frames=hop, fft_frames=fft
         )
+
+
+def test_named_axes():
+    spg = spectrogram_from_frames(
+        np.arange(96).reshape(48, 2),
+        48000,
+        window=np.ones(24),
+        hop_frames=4,
+        fft_frames=24,
+    )
+    spectrum = spg.mean_spectrum()
+    contour = peak_frequency(spg)
+    assert spg.psd.shape == (7, 13, 2)
+    assert (spg.timeaxis, spg.frequencyaxis, spg.channelaxis) == (0, 1, 2)
+    assert (spectrum.frequencyaxis, spectrum.channelaxis) == (0, 1)
+    assert (contour.timeaxis, contour.channelaxis) == (0, 1)
+    np.testing.assert_array_equal(spectrum.psd, spg.psd.mean(axis=spg.timeaxis))
+    assert contour.values.shape == (7, 2)
+    for result in (spg, spectrum, contour):
+        with pytest.raises(AttributeError):
+            result.channelaxis = 0
