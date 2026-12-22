@@ -37,7 +37,7 @@ one.
 
 *The sidecar of a night that the recorder cut into six files. The upper half
 says which files the recording is made of; the lower half, here on its Metadata
-tab, what there is to say about it.*
+tab, what there is to say about it. The current editor also has an Offset (frames) column.*
 
 ## Which sidecar belongs to which file
 
@@ -48,6 +48,23 @@ see it with your corrections and calibration.
 
 A sidecar that combines several files has a name of its own. Open it to see
 the files as one recording.
+
+## Correct a recorder clock
+
+1. Select the recording in the explorer and open **Sidecar**. If it
+   already has a description, open that sidecar to check which files
+   it includes.
+2. Open **Overrides**. If the clock showed the correct local time but
+   the file lacks a time zone, set **Time zone**. If the clock itself
+   was wrong, enter the actual time of the first sample in **Time of
+   frame zero**. See [Overrides](#overrides) for the format.
+3. Choose **Sidecar ▸ Inspect unsaved result**. Check the start and end
+   against your notes. Save and select the sidecar to see the corrected
+   time in **Browser** and **Info**.
+
+For a microphone name use [Channels](#channels). For the recorder,
+location and field notes use [Metadata](#metadata). See
+[what happens to your files](files.md) before changing an existing sidecar.
 
 ## Recordings and playback sequences
 
@@ -104,9 +121,10 @@ number of channels.
   first file says it started. This is for recorders that record now and then,
   such as triggered recorders, where time passed between the files.
 
-A segment with a **Start** of its own begins there, whatever this setting
-says. Type it as `2025-05-04T04:10:00`, or with an offset from UTC as
-`2025-05-04T04:10:00+02:00`.
+An explicit **Start** or **Offset (frames)** places that segment on the
+timeline. Use only one of these fields per segment. Enter a frame count
+for **Offset (frames)**. For **Start**, enter a date and time such as
+`2025-05-04T04:10:00` or `2025-05-04T04:10:00+02:00` with a UTC offset.
 
 In a recording, time between segments creates **gaps**: time in which
 nothing was recorded. **Fill gaps with** says what is read there, for example
@@ -121,7 +139,7 @@ have right.
 | Field | What it is |
 |---|---|
 | Sample rate (Hz) | The real sample rate, if you measured it. The clocks of recorders are a little off, which matters when you compare long recordings of several recorders. May be a fraction, such as `47998.7` |
-| Start of recording | When the first sample was recorded, as `2025-05-03T04:12:10` or with fractions of a second and an offset from UTC: `2025-05-03T04:12:10.250+02:00` |
+| Time of frame zero | When the first sample was recorded, as `2025-05-03T04:12:10` or with fractions of a second and an offset from UTC: `2025-05-03T04:12:10.250+02:00` |
 | Time zone | The zone in which times without an offset are meant, in the files and in this sidecar; for example `Europe/Amsterdam`. Empty means UTC |
 
 Recorders mostly write their time without a zone. Give the zone that the clock
@@ -139,7 +157,7 @@ A row for each channel of the recording:
 
 Scale and unit are for calibrated recordings. With them the browser gives
 levels as sound pressure levels (dB re 20 µPa for `Pa`) rather than relative to
-full scale; see [Calibrated channels](browser.md#calibrated-channels). Leave
+full scale; see [Calibrated channels](settings.md#calibrated-channels). Leave
 them empty if you did not calibrate.
 
 ## Metadata

@@ -1,0 +1,25 @@
+# Release notes
+
+This release is in preparation. See [Installing](installing.md).
+
+## Soundlab 0.2.0
+
+For scripts and notebooks, install `soundlab`. If you use the desktop
+application, install `soundlab[gui]` to include Sound Explorer and Qt.
+
+- Refine a rough selection with `snap` or split a sequence with `split`.
+  Use `snapped` or `split_into` to keep [boundary provenance](boundaries.md)
+  with the resulting annotations.
+- Extract an [episode](episodes.md) with optional margins and retain its
+  original frame coordinates. Materialize the excerpt before closing the
+  source if you need to use the samples later.
+- Compute [spectrograms, mean spectra and peak frequency contours](representations.md).
+  Use the [feature functions](features.md) to measure spectra and summarize
+  contours in Python.
+- In the desktop application, [review a song](lab.md#reviewing-a-song)
+  manually or with suggested syllable boundaries. Check the saved intervals
+  before marking the song reviewed.
+
+The Python library accepts `sound>=0.3.0,<0.4`. The desktop extra inherits
+Sound Explorer's higher minimum. Both packages are in alpha. Record the
+package versions and analysis settings when reporting results.

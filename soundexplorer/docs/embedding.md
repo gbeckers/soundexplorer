@@ -15,7 +15,7 @@ spectrogram and click **Zoom to selection** to inspect it.
 python examples/embedded_browser.py first.wav second.sound.yaml
 ```
 
-```{literalinclude} ../examples/embedded_browser.py
+```{literalinclude} ../../examples/embedded_browser.py
 :language: python
 ```
 
@@ -157,7 +157,7 @@ Shift-drag around a sound and click **Add selection**. Repeat elsewhere.
 Click either box to update the dropdown, or choose a mark from the
 dropdown to zoom to it. This example discards its marks on close.
 
-```{literalinclude} ../examples/external_annotations.py
+```{literalinclude} ../../examples/external_annotations.py
 :language: python
 ```
 

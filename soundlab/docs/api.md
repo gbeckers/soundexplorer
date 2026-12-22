@@ -1,16 +1,4 @@
-# Reference
-
-What can be used from Python. Reading recordings themselves is the
-[sound](https://github.com/gbeckers/sound) library's; see [its reference](https://github.com/gbeckers/sound/blob/main/docs/api.md).
-
-## Looking at a recording
-
-Imported from `soundexplorer`. `Sound.browse()` of the sound library does the
-same for a recording that is already open.
-
-```{eval-rst}
-.. autofunction:: soundexplorer.browse
-```
+# Soundlab Python API
 
 ## Analysis episodes
 
@@ -34,13 +22,24 @@ source coordinates.
 See [Analytical spectrograms and peak frequencies](representations.md).
 
 ```{eval-rst}
+.. viewcode uses one module prefix per source file. The extra anchors
+   below let its backlinks reach members with different public prefixes.
+
 .. autoclass:: soundlab.SpectrogramSettings
    :members:
 
 .. autoclass:: soundlab.SpectrogramGrid
    :members:
 
+.. raw:: html
+
+   <span id="soundlab.spectrogram"></span>
+
 .. autofunction:: soundlab.representations.spectrogram
+
+.. raw:: html
+
+   <span id="soundlab.spectrogram_from_frames"></span>
 
 .. autofunction:: soundlab.representations.spectrogram_from_frames
 
@@ -50,6 +49,10 @@ See [Analytical spectrograms and peak frequencies](representations.md).
 .. autoclass:: soundlab.Spectrum
 
 .. autofunction:: soundlab.representations.peak_frequency
+
+.. raw:: html
+
+   <span id="soundlab.representations.Contour"></span>
 
 .. autoclass:: soundlab.Contour
 ```
@@ -76,8 +79,8 @@ See [Measuring spectra and contours](features.md) for definitions and examples.
 
 ## Finding edges
 
-Imported from `soundlab`. It is in development: what it finds and its
-settings can change from one version to the next.
+See [finding events in Python](detection.md) for examples and
+[how segmentation works](segmentation.md) for the method and limitations.
 
 ```{eval-rst}
 .. automodule:: soundlab._edges
@@ -125,45 +128,50 @@ settings can change from one version to the next.
 .. autofunction:: soundlab.find_sounds
 ```
 
-## Building on the browser
+## Optional desktop tools
 
-See [Embedding the sound browser](embedding.md) for a runnable example.
+Install [the desktop application](installing.md#optional-desktop-application)
+to use these tools with a Sound Explorer
+[BrowserPanel](https://github.com/gbeckers/soundexplorer/blob/main/soundexplorer/docs/embedding.md).
 
+<!-- Document the Qt interface without importing it during a headless build. -->
 ```{eval-rst}
-.. autoclass:: soundexplorer.browser.BrowserPanel
-   :members: open, show_sound, reload, release, show_message, show_channels, toggle_play, save_selection, finish_saving, export_raven, external_annotations, set_external_annotations, highlight_annotation, select_annotation, store_annotations, add_below_view, add_settings, add_status
+.. py:currentmodule:: soundlab.tools
 
-.. autoclass:: soundexplorer.browser.SpectrogramView
-   :members: set_view, set_band, select, zoom_to_selection, listen, played, frame_at, annotation_at, set_highlighted
+.. py:class:: LabTools(panel)
 
-.. autoclass:: soundexplorer.browser.Source
-   :members:
+   Add annotation mode, exemplars and settings to a browser panel.
+   Create one instance per panel. It lives as long as the panel does.
 
-.. autoclass:: soundlab.tools.LabTools
-   :members:
-```
+   .. py:attribute:: annotator
 
-## Display overviews
+      Controls annotation mode and the strip of exemplars.
 
-The Qt-independent provider interface is in `soundexplorer.overview`.
-See [Supplying a display overview](embedding.md#supplying-a-display-overview)
-for the threading and cancellation rules.
+   .. py:attribute:: form
 
-```{eval-rst}
-.. autoclass:: soundexplorer.overview.OverviewRequest
-   :members:
+      The settings panel for finding event boundaries.
 
-.. autoclass:: soundexplorer.overview.OverviewJob
-   :members:
+   .. py:attribute:: own
 
-.. autoclass:: soundexplorer.overview.OverviewStatus
+      The recording's settings for the current level, or ``None``.
 
-.. autoclass:: soundexplorer.overview.OverviewResult
-   :members:
+   .. py:attribute:: defaults
 
-.. autoclass:: soundexplorer.overview.ChannelOverview
+      Session defaults for the current level.
 
-.. autofunction:: soundexplorer.overview.progressive_overview
+   .. py:attribute:: settings
 
-.. autofunction:: soundexplorer.overview.complete_overview
+      The recording's settings when present, otherwise the defaults.
+      The ``snap_changed`` signal indicates a change to the settings.
+
+   .. py:method:: set_own(settings)
+
+      Save the recording's settings immediately. Pass ``None`` to use the
+      defaults. Returns whether the change was saved. Annotation undo
+      does not affect these settings.
+
+   .. py:method:: fill_menu(menu, before=None)
+
+      Add the annotation actions at the end of the menu or before
+      the specified action.
 ```

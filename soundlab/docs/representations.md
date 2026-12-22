@@ -144,6 +144,25 @@ Use `max_bin_spacing=None` or `analysis.spectrogram_unpadded` to keep
 the FFT length equal to W, especially for comparisons of entropy and
 flatness. See [Numerical features](features.md).
 
+## Comparing with Notelab
+
+[Notelab](https://github.com/gbeckers/notelab/blob/main/docs/measure_calculation.md#spectrogram-sp)
+supplies the preprocessed note samples, window coefficients, hop and
+FFT length to `spectrogram_from_frames`. To compare arrays, match those
+inputs and the effective sample rate first.
+
+| Measurement array | Axes | Frequency axis for `spectral_entropy` |
+|---|---|---|
+| Soundlab `spg.psd` | time, frequency, channel | `axis=1` |
+| Notelab `spg.Pxx` | frequency, time, channel | `axis=0` |
+
+Notelab stores a writable copy with the first two axes exchanged.
+`spg.Pxx.swapaxes(0, 1)` restores Soundlab's order. For entropy and
+flatness compare the unpadded grids. Notelab also uses Soundlab's
+[feature functions](features.md) for weighted statistics and contour
+summaries. Its [measurement definitions](https://github.com/gbeckers/notelab/blob/main/docs/measure_definitions.md)
+specify the reported columns and handling of failed measurements.
+
 ## Interpreting a peak
 
 Each contour row gives the frequency in Hz of the largest PSD bin per

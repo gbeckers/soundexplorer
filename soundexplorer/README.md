@@ -11,15 +11,18 @@ sidecar. Choose a new name to keep the previous export and its metadata.
 
 ## Getting started
 
-Use Python 3.12 or newer. Install Sound Explorer and open a recording.
+Use Python 3.12 or newer. Install Sound Explorer and start the explorer.
 
 ```sh
 python -m pip install soundexplorer
-sound-browser recording.wav
+sound-explorer
 ```
 
+Choose **File ▸ Open folder…**, select a recording and click in the picture.
 Scroll to zoom, drag to move, Shift + drag to select and press Space to play.
-See the [browser guide](https://github.com/gbeckers/soundexplorer/blob/main/docs/browser.md) for more.
+Follow [From a memory card to a recording](https://github.com/gbeckers/soundexplorer/blob/main/soundexplorer/docs/first-recording.md)
+to organize a folder of recordings and mark a call.
+See the [browser guide](https://github.com/gbeckers/soundexplorer/blob/main/soundexplorer/docs/browser.md) for more.
 
 ## Programs
 
@@ -30,7 +33,7 @@ See the [browser guide](https://github.com/gbeckers/soundexplorer/blob/main/docs
 
 Sound Explorer uses the [sound](https://github.com/gbeckers/sound) library
 (`>=0.3.1,<0.4`), installed automatically by pip.
-See the [installation guide](https://github.com/gbeckers/soundexplorer/blob/main/docs/installing.md)
-for development instructions and the optional Soundlab analysis tools.
+See the [installation guide](https://github.com/gbeckers/soundexplorer/blob/main/soundexplorer/docs/installing.md)
+for the other launch commands and supported formats.
 
 BSD 3-clause license. See LICENSE.

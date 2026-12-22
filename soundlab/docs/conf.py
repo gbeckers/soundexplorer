@@ -1,21 +1,14 @@
-"""Sphinx configuration; build with ``sphinx-build -b html docs docs/_build/html``."""
+"""Sphinx configuration for soundlab."""
 
 from importlib import metadata
 
-project = "soundexplorer"
+project = "soundlab"
 author = "Gabriël Beckers"
 copyright = "2026, Gabriël Beckers"
-
-
-def package_title(name: str) -> str:
-    """Show each installed package's own version in the shared manual."""
-    try:
-        return f"{name} {metadata.version(name)}"
-    except metadata.PackageNotFoundError:
-        return name
-
-
-release = f"{package_title('soundexplorer')} and {package_title('soundlab')}"
+try:
+    release = metadata.version(project)
+except metadata.PackageNotFoundError:
+    release = ""
 version = release
 
 extensions = [
@@ -28,7 +21,7 @@ extensions = [
 
 exclude_patterns = ["_build"]
 
-# Markdown: headings can be linked to as in browser.md, `[text](#a-heading)`.
+# Markdown: headings can be linked to, `[text](#a-heading)`.
 myst_heading_anchors = 3
 myst_enable_extensions = ["colon_fence"]
 
@@ -44,4 +37,4 @@ intersphinx_mapping = {
 }
 
 html_theme = "furo"
-html_title = release
+html_title = f"{project} {release}".strip()

@@ -1,9 +1,14 @@
 # Soundlab
 
-Soundlab is a Python library for bioacoustic analysis. Given a rough time
-interval and frequency band, it can refine the boundaries of one call or
-split a trill into syllables. It uses [sound](https://github.com/gbeckers/sound)
-to read recordings and store annotations.
+Soundlab is a Python library for bioacoustic analysis. Compute spectrograms,
+spectra and peak frequency contours, measure acoustic features, or split
+a trill into syllables. Use [sound](https://github.com/gbeckers/sound)
+to read recordings and store annotations. An optional desktop application
+lets you annotate songs and review syllable boundaries.
+
+Try [your first analysis](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/analysis.md)
+with a synthetic call or [measure annotated calls](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/annotations.md)
+in a recording.
 
 ## Installation
 
@@ -16,22 +21,6 @@ python -m pip install soundlab
 This installs NumPy and `sound>=0.3.0,<0.4`. You can run the examples
 below without Qt. For interactive annotation, see the optional desktop
 application below.
-
-## In Python
-
-Use `snap` and `split` for boundary estimates, or `snapped` and `split_into`
-for annotations that record how the estimates were made. This example looks
-for events between 12 and 13 seconds in the first channel of a recording.
-
-```python
-from sound import Annotation, open_sound
-from soundlab import split_into
-
-with open_sound("night.wav") as recording:
-    box = Annotation.of(recording, 12, 13, seconds=True, channel=0)
-    for event in split_into(recording, box):
-        print(event.start, event.stop)  # frame indices
-```
 
 ## Analysis episodes
 
@@ -56,18 +45,35 @@ if call.target_complete:
 require complete coverage of the requested interval.
 
 Episodes use `Sound.slice_frames()` and `Sound.materialize()` from
-`sound` 0.3.0. See the [episode guide](https://github.com/gbeckers/soundexplorer/blob/main/docs/episodes.md).
+`sound` 0.3.0. See the [episode guide](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/episodes.md).
 
 Use `analysis.spectrogram`, `analysis.spectrum` and `analysis.peak_frequency`
 for the target's time-frequency distribution, mean spectrum and peak
-contour. The [analytical spectrogram guide](https://github.com/gbeckers/soundexplorer/blob/main/docs/representations.md)
+contour. The [analytical spectrogram guide](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/representations.md)
 also shows how to use the standalone functions with NumPy arrays.
 
 ## Numerical features
 
-Use [`soundlab.features`](https://github.com/gbeckers/soundexplorer/blob/main/docs/features.md) to measure spectral entropy
+Use [`soundlab.features`](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/features.md) to measure spectral entropy
 and flatness, summarize weighted distributions or describe changes in a
 frequency contour. These functions accept arrays directly.
+
+## Finding events
+
+[Find event boundaries](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/detection.md)
+with `snap` and `split`, or `snapped` and `split_into`
+for annotations that record how the estimates were made. This example looks
+for events between 12 and 13 seconds in the first channel of a recording.
+
+```python
+from sound import Annotation, open_sound
+from soundlab import split_into
+
+with open_sound("night.wav") as recording:
+    box = Annotation.of(recording, 12, 13, seconds=True, channel=0)
+    for event in split_into(recording, box):
+        print(event.start, event.stop)  # frame indices
+```
 
 ## Optional desktop application
 
@@ -80,7 +86,7 @@ soundlab recording.wav
 ```
 
 Open a recording or a folder to review, label and correct events in
-Sound Explorer. See the [installation guide](https://github.com/gbeckers/soundexplorer/blob/main/docs/installing.md)
+Sound Explorer. See the [installation guide](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/installing.md)
 for both options.
 
 **In development.** Algorithms and settings may change between versions.

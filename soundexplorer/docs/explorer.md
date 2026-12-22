@@ -1,4 +1,4 @@
-# Using the explorer
+# Browse a folder of recordings
 
 The explorer shows a folder of recordings. On the left is a list of the audio
 files in it; on the right is what you select there, in three tabs: its sound,
@@ -21,7 +21,7 @@ window. Dropping a file shows its folder with that file selected.
 
 *A night in the Costa Rican rainforest that the recorder cut into six files.
 The first row is a sidecar that describes them as one recording of thirteen
-hours; it is selected, and the Browser tab shows its first two hours.*
+hours; it is selected, and the Browser tab shows thirteen hours.*
 
 ## The list
 
@@ -48,10 +48,9 @@ read says so in red; rest the pointer on it to see why.
 **File ▸ Reload** (F5) reads the folder again, after you added or removed files
 outside the explorer.
 
-In the picture above the six audio files all say that they started on
-2 August at 21:46: the clock of the recorder was wrong, and it wrote the start
-of the first file into all of them. The sidecar gives the real start, and the
-row of the sidecar shows it.
+In the [rainforest example](first-recording.md), all six files report
+2 August at 21:46. The sidecar gives the corrected start in September.
+Scroll the list horizontally to see columns that do not fit.
 
 ## The three tabs
 
@@ -59,10 +58,10 @@ What you select in the list is shown in the tab that is in front. A tab is only
 filled when you look at it, so selecting a file is quick whichever tab is in
 front.
 
-**Browser** shows the sound, as oscillogram and spectrogram. Everything in
-[Using the sound browser](browser.md) works here too: moving and zooming,
-selecting, playing, saving a selection, annotating. Select a sidecar to look at
-a recording of several files as one.
+**Browser** lets you [listen and zoom](browser.md),
+[measure a selection](selection.md), [mark a call](annotations.md) or
+[save an excerpt](export.md). Select a sidecar to see several files
+as one recording.
 
 **Info** lists everything that is known about the file or sidecar; see
 [Using the inspector](inspector.md). **Edit ▸ Copy selected info rows**
@@ -105,6 +104,18 @@ start at the same moment, and have the same length and sample rate. Files that
 do not say when they started are never stacked; you can do that yourself with
 **Stack as channels** in the editor.
 
+### Check the arrangement
+
+| What the recorder did | What to check in the Sidecar tab |
+|---|---|
+| Split a continuous recording | One segment per successive file, in recording order. Choose **One directly after the other**. Use **Unstack** if the recorder repeated timestamps. |
+| Recorded microphones in separate files at the same time | One segment per take. Select simultaneous files and use **Stack as channels**. Check the microphone order in every segment. |
+| Stopped between takes | If the timestamps are reliable, choose **By the time in each file (gaps allowed)**. Check the resulting gaps against your notes. |
+
+Check the total duration and channel count at the bottom before saving.
+An individual [segment start or offset](editor.md#where-the-segments-are-in-time)
+can change where the segment falls on the timeline.
+
 ### Whole folders
 
 Some recorders make a folder for every take. Select the folders, or folders
@@ -125,11 +136,6 @@ mean it.
 
 ## What is written, and where
 
-The explorer never changes an audio file. It writes:
-
-- sidecars, when you save them in the Sidecar tab;
-- annotations (`.annot.json`) and tables for Raven, from the Browser tab; see
-  [Annotations](browser.md#annotations);
-- new audio files, when you save a selection in the Browser tab.
-
-All of these go next to the recording unless you choose another place.
+Saving a sidecar writes the description. Annotations are saved immediately.
+Use [What happens to my files?](files.md) to identify the files you need
+when moving a recording or sharing an excerpt.

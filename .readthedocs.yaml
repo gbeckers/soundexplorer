@@ -1,4 +1,4 @@
-# Read the Docs builds the documentation from this on every push.
+# Sound Explorer documentation
 version: 2
 
 build:
@@ -15,7 +15,7 @@ build:
     python: "3.12"
 
 sphinx:
-  configuration: docs/conf.py
+  configuration: soundexplorer/docs/conf.py
 
 python:
   install:
@@ -23,5 +23,3 @@ python:
       path: soundexplorer
       extra_requirements:
         - docs
-    - method: pip
-      path: soundlab

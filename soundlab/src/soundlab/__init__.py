@@ -1,15 +1,18 @@
-"""Finding and measuring sounds in recordings, for bioacoustics.
+"""Bioacoustic analysis in Python.
 
-Built on the ``sound`` library, which reads the recordings and keeps the
-annotations. Here is what finds things in them: where a sound starts and
-stops in a rough box (:func:`snap`), each of a run of sounds
-(:func:`split`), and the settings with which that is done
-(:class:`SnapSettings`). See :mod:`soundlab._edges` for how.
+Select an interval of a ``sound.Sound`` with :class:`Episode`. Use
+:class:`Analysis` to compute and reuse waveforms, spectrograms, mean
+spectra and peak frequency contours. The functions in
+:mod:`soundlab.representations` and :mod:`soundlab.features` also
+work directly with arrays.
 
-This package is in development: what it finds, and its settings, can change
-from one version to the next. An annotation keeps the settings and the level
-of the background its edges were found with, so that what was done stays
-known.
+Use :func:`snap` for the outer boundaries of a sound or :func:`split`
+for the individual events in a selection. :func:`snapped` and
+:func:`split_into` return annotations with the settings and background
+used in the search.
+
+The library runs without Qt. Interactive annotation and review require
+the optional GUI extra. Algorithms and settings may change between releases.
 """
 
 from ._analysis import Analysis, AnalysisSettings

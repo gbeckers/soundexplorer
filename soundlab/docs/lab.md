@@ -1,12 +1,9 @@
-# Using the sound lab
-
-Soundlab finds the edges of a sound in a rough selection and splits a run
-of sounds into individual events. The [Python functions](#in-python) work
-in scripts and notebooks without a desktop environment.
+# Annotate and review songs
 
 The optional [desktop application](installing.md) adds an **annotation mode**
-to the [explorer](explorer.md) and its [browser](browser.md). It uses the
-same analysis functions and lets you review the results as you work.
+to the [explorer](https://github.com/gbeckers/soundexplorer/blob/main/soundexplorer/docs/explorer.md)
+and its [browser](https://github.com/gbeckers/soundexplorer/blob/main/soundexplorer/docs/browser.md).
+It uses the same analysis functions and lets you review the results as you work.
 
 The lab is in development. What it finds and the settings it finds it with
 can change from one version to the next. Each annotation keeps all that its
@@ -133,7 +130,7 @@ effective sample rate and measured background. If you drag an edge before
 or after pressing Enter, the accepted box is marked as manual. Further
 corrections retain the most recent automatic estimate. You can repeat that
 estimate with `find_again` even if you have moved or deleted the noise
-interval. See [In Python](#in-python) and the [boundary format](boundaries.md).
+interval. See [Review and repeat an estimate](detection.md#review-and-repeat-an-estimate) and the [boundary format](boundaries.md).
 
 Started as `soundlab --annotator NAME`,
 the lab starts in annotation mode and writes that name with each annotation;
@@ -300,7 +297,7 @@ before relying on this fallback.
 **In progress** means at least one is saved. An explicit decision gives
 **Reviewed** or **Excluded**. **Needs review** means the song, its linked
 intervals or the effective sample rate changed since the decision.
-Relabelling alone leaves the segmentation review intact. The status
+Relabelling alone leaves the [saved review](boundaries.md#segmentation-review) intact. The status
 describes a single song and says nothing about whether every song in
 the recording was found.
 
@@ -309,10 +306,11 @@ before marking reviewed. Check warnings about overlap, unassigned events
 and open edges. A preview needs continuous audio coverage of the search
 and background windows, including the padding used in the analysis.
 
-See the [review data model](vocalization-workflow.md#review-decisions-and-storage)
-for how decisions are stored.
+## Adjust detection settings
 
-## How edges are found
+See [how segmentation works](segmentation.md) for the calculation,
+units and built-in settings. To run it in a script, see
+[Find a call or split a trill](detection.md).
 
 **Song snapping** and **Syllable segmentation** start with the same
 built-in values. Each has independent defaults and recording settings.
@@ -325,7 +323,7 @@ you explicitly save them as syllable defaults for the recording.
   Raise it in a noisy recording, so that noise is not taken for sound.
 - **Shortest gap**: sounds closer together than this are one. Lower it to
   split a fast trill; raise it to keep a sound that flickers in noise whole.
-- **Shortest sound**: what is shorter is not a sound, such as a click.
+- **Shortest sound**: discard shorter events unless an edge is open.
 - **Split at dips**: split a sound where its level dips this many dB below the
   sound on both sides, even if it does not fall to the background there, as
   between the elements of a fast trill whose gaps are filled with echo. The
@@ -351,37 +349,3 @@ the margins of a drawn box.
 for recordings that have none of their own; the defaults are kept between
 sessions. Each annotation keeps all the settings its edges were found with,
 whatever they are changed to later.
-
-## In Python
-
-The computational functions work without a window. Use `snap` or `split`
-for edge estimates, and `snapped` or `split_into` for annotations that
-record the calculation. The examples below assume a mono recording of
-at least 13 seconds with a sample rate above 12 kHz.
-
-```python
-from sound import Annotation, open_sound
-from soundlab import SnapSettings, boundary_info, find_again, manual, snapped, split_into
-
-with open_sound("night.wav") as snd:
-    rough = Annotation.of(snd, 12.45, 12.70, 3000, 6000, seconds=True,
-                          channel=0, level="syllable", label="A")
-    syllable = snapped(snd, rough)
-    if syllable is not None:
-        info = boundary_info(syllable)
-        print(info.background.level_db, info.open_start, info.open_stop)
-        again = find_again(snd, syllable)
-        # Example of a human correction by one frame, retaining the estimate.
-        corrected = manual(syllable, syllable.start - 1, syllable.stop)
-
-    trill = split_into(snd, rough, SnapSettings(min_gap=0.004))
-    echoed = split_into(snd, rough, SnapSettings(dip_db=6))
-```
-
-A refined event keeps its ID. Each part of a split gets its own ID.
-To use a marked stretch of background instead of the margins, pass a noise
-interval from the same recording as `floor_from`. Soundlab measures it in the
-target band and channel.
-
-See [Boundary provenance](boundaries.md) for the extension format and
-[Finding edges](api.md#finding-edges) for the algorithm.

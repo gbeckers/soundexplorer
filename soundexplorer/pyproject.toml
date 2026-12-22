@@ -48,7 +48,7 @@ sound-editor = "soundexplorer._launch:editor"
 sound-browser = "soundexplorer._launch:browser"
 
 [project.urls]
-Documentation = "https://github.com/gbeckers/soundexplorer/blob/main/docs/index.md"
+Documentation = "https://github.com/gbeckers/soundexplorer/blob/main/soundexplorer/docs/index.md"
 Homepage = "https://github.com/gbeckers/soundexplorer"
 Issues = "https://github.com/gbeckers/soundexplorer/issues"
 
