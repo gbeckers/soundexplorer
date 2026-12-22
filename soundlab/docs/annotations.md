@@ -118,5 +118,27 @@ create the annotations.
   results. If you need the audio after closing the recording,
   [materialize the episode](episodes.md#keep-the-right-coordinates) first.
 
-For a study involving many recordings, saved measurement configurations
-and batch exports, consider [Notelab](https://github.com/gbeckers/notelab).
+## Use the same intervals in Notelab
+
+For a study involving many recordings, [import the annotation document
+into a Notelab note set](https://github.com/gbeckers/notelab/blob/main/docs/projects.md#importing-annotation-files-from-sound).
+The example above produces **three measurement rows** in Python. Importing
+the same two intervals creates **two notes** in Notelab. Each note has a
+new ID. The import provenance maps that ID to the original annotation ID.
+
+Before comparing results, check the following choices.
+
+- **Channels and bands.** The Python loop explicitly selects a channel
+  and limits the peak search when the annotation specifies them. Notelab
+  retains these fields for reference and measures all channels. The
+  annotated band does not constrain its peak search.
+- **Levels.** Notelab imports intervals from all levels and skips points.
+  A song and its syllables can therefore produce overlapping notes.
+  Select the `syllable` tier if only syllables belong in your study.
+- **Clocks.** Notelab stores note positions in seconds on the file clock.
+  Multiply by the file rate and round to recover frame indices. Use the
+  effective rate for physical durations and frequencies. See
+  [episode coordinates](episodes.md#keep-the-right-coordinates).
+
+Keep the source document for parent links, flags and [review decisions](boundaries.md#segmentation-review).
+If you edit the annotations, import a new note set to capture the changes.

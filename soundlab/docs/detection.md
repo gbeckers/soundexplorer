@@ -12,6 +12,11 @@ for the outer boundaries of the whole event or for its individual parts.
 The first pair returns `None` if nothing is found. The second pair
 returns an empty list. None of these functions writes a file.
 
+For detection across a recording, Notelab offers a separate
+[band energy detector](https://github.com/gbeckers/notelab/blob/main/docs/detection.md).
+Its level, background and boundary rules differ from Soundlab's. Evaluate
+the settings on representative recordings before comparing detections.
+
 ## Make a rough selection
 
 Try two 40 ms tone bursts separated by 20 ms of background noise.

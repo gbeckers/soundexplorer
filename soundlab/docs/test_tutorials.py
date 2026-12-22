@@ -6,7 +6,10 @@ from pathlib import Path
 import pytest
 
 
-@pytest.mark.parametrize("page", ["index", "analysis", "annotations", "detection"])
+@pytest.mark.parametrize(
+    "page",
+    ["index", "analysis", "annotations", "detection", "representations", "features"],
+)
 def test_tutorial(page: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     source = Path(__file__).with_name(f"{page}.md")

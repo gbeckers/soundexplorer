@@ -120,12 +120,17 @@ and [features](features.md) for missing observations and units.
 
 - For a grid anchored to the start of a sound and blockwise access, use
   [sound.Spectrogram](https://github.com/gbeckers/sound/blob/main/docs/spectrogram.md).
+  Its `power` values are squared one-sided peak amplitudes. They have
+  different units from Soundlab's `psd`.
 - For visual inspection, the [Sound Explorer browser](https://github.com/gbeckers/soundexplorer/blob/main/soundexplorer/docs/browser.md)
   can sample the grid in a long view. Its selection measurements use
   selection-relative windows, subtract local means and can sample long selections.
 - For a finite event, Soundlab centres complete windows inside the target,
   retains the mean and reports one-sided density in squared amplitude per Hz.
   Peak frequency follows the strongest bin, which may be a harmonic.
+- For a [Notelab study](https://github.com/gbeckers/notelab/blob/main/docs/measure_definitions.md#the-spectrogram),
+  the measurement spectrogram uses [Soundlab's transform](representations.md#comparing-with-notelab)
+  with the study's preprocessing and grid settings.
 - For [finding event boundaries](segmentation.md), Soundlab uses a separate
   relative band level with its own window, smoothing and background settings.
 

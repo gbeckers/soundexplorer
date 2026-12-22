@@ -70,6 +70,18 @@ the sidecar corrects it, so that the selections are in the right place in
 Raven. For the same reason, time between the files of a recording in which
 nothing was recorded is not counted.
 
+## Use your marks for analysis
+
+Keep the recording, its sidecar if used and the matching `.annot.json`
+document. You can use these files directly without exporting a Raven table.
+
+- [Soundlab in Python](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/annotations.md)
+  shows how to measure labelled intervals and keep their original IDs.
+- [Notelab](https://github.com/gbeckers/notelab/blob/main/docs/projects.md#importing-annotation-files-from-sound)
+  imports intervals as notes for a batch analysis. It skips points.
+  If a WAVE file and its correction sidecar each have annotations,
+  choose which document to import. Notelab skips ambiguous pairs.
+
 ## Annotations made by other programs
 
 Other programs can store additional information. For example,

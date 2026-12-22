@@ -76,7 +76,10 @@ then ends with `estimated from … % of it`.
 
 Selection measurements still use their own windows relative to the
 selection and subtract the mean of each window. Switching the display
-overview does not change those measurements.
+overview does not change those measurements. For a repeatable comparison
+with measurements in a notebook, check the window placement, frequency
+band and channel. [Soundlab's guide to spectrograms](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/analysis.md#which-spectrogram-should-i-use)
+explains why a browser reading can differ from a peak frequency contour.
 
 The text can be selected with the mouse and copied. The lines can be turned
 off in the settings (**Selection details**).

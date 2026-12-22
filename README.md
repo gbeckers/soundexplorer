@@ -137,11 +137,15 @@ play. The [browser guide](soundexplorer/docs/browser.md) has the rest.
 
 ## Documentation
 
+Use [sound](https://github.com/gbeckers/sound/blob/main/docs/index.md)
+to read recordings, arrange playback sequences or work with sidecars and
+annotations in Python. Use [Sound Explorer](soundexplorer/docs/first-recording.md)
+to inspect and label recordings. From the same annotation document you can
+[measure individual calls with Soundlab](soundlab/docs/annotations.md) or
+[import intervals into a Notelab study](https://github.com/gbeckers/notelab/blob/main/docs/projects.md#importing-annotation-files-from-sound).
+
 - [Sound Explorer manual](soundexplorer/docs/index.md) and [release notes](soundexplorer/docs/releases.md)
 - [Soundlab manual](soundlab/docs/index.md) and [release notes](soundlab/docs/releases.md)
-
-Reading recordings in your own Python programs is what the
-[sound](https://github.com/gbeckers/sound) library is for.
 
 ## Contributing and feedback
 
@@ -218,7 +222,7 @@ and `soundlab`. Their earlier history is there.
 `soundlab` and `soundexplorer` are developed by Gabriël Beckers with AI assistance, 
 disclosed in commit messages when used. Code changes are requested by the human 
 maintainer and committed only after review of the diffs, manual testing, and approval.
-[AGENTS.md](https://github.com/gbeckers/sound/blob/main/AGENTS.md) defines the rules for AI assistance. The maintainer
+[AGENTS.md](AGENTS.md) defines the rules for AI assistance. The maintainer
 retains responsibility for the code and scientific decisions.
 
 ## License
