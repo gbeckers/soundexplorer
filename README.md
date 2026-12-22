@@ -1,5 +1,18 @@
 # soundexplorer and soundlab
 
+[![GitHub CI status](https://github.com/gbeckers/soundexplorer/actions/workflows/ci.yml/badge.svg)](https://github.com/gbeckers/soundexplorer/actions/workflows/ci.yml)
+[![License: BSD 3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/gbeckers/soundexplorer/blob/main/LICENSE)
+
+**Sound Explorer**
+[![PyPI version](https://img.shields.io/pypi/v/soundexplorer.svg)](https://pypi.org/project/soundexplorer/)
+[![Supported Python versions](https://img.shields.io/pypi/pyversions/soundexplorer.svg)](https://pypi.org/project/soundexplorer/)
+[![Documentation status](https://app.readthedocs.org/projects/soundexplorer/badge/?version=latest)](https://soundexplorer.readthedocs.io/en/latest/)
+
+**Soundlab**
+[![PyPI version](https://img.shields.io/pypi/v/soundlab.svg)](https://pypi.org/project/soundlab/)
+[![Supported Python versions](https://img.shields.io/pypi/pyversions/soundlab.svg)](https://pypi.org/project/soundlab/)
+[![Documentation status](https://app.readthedocs.org/projects/soundlab/badge/?version=latest)](https://soundlab.readthedocs.io/en/latest/)
+
 Programs for scientists and nature recordists who work with audio recordings, built on the 
 [sound](https://github.com/gbeckers/sound) library. This repository holds two Python packages:
 

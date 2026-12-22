@@ -1,5 +1,11 @@
 # Sound Explorer
 
+[![PyPI version](https://img.shields.io/pypi/v/soundexplorer.svg)](https://pypi.org/project/soundexplorer/)
+[![Supported Python versions](https://img.shields.io/pypi/pyversions/soundexplorer.svg)](https://pypi.org/project/soundexplorer/)
+[![GitHub CI status](https://github.com/gbeckers/soundexplorer/actions/workflows/ci.yml/badge.svg)](https://github.com/gbeckers/soundexplorer/actions/workflows/ci.yml)
+[![Documentation status](https://app.readthedocs.org/projects/soundexplorer/badge/?version=latest)](https://soundexplorer.readthedocs.io/en/latest/)
+[![License: BSD 3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/gbeckers/soundexplorer/blob/main/LICENSE)
+
 Browse folders of recordings, inspect spectrograms and oscillograms, and
 listen to individual calls or a whole night of sound. You can measure times,
 frequencies and levels, annotate events and describe a recording that spans

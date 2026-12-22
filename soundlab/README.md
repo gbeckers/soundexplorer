@@ -1,5 +1,11 @@
 # Soundlab
 
+[![PyPI version](https://img.shields.io/pypi/v/soundlab.svg)](https://pypi.org/project/soundlab/)
+[![Supported Python versions](https://img.shields.io/pypi/pyversions/soundlab.svg)](https://pypi.org/project/soundlab/)
+[![GitHub CI status](https://github.com/gbeckers/soundexplorer/actions/workflows/ci.yml/badge.svg)](https://github.com/gbeckers/soundexplorer/actions/workflows/ci.yml)
+[![Documentation status](https://app.readthedocs.org/projects/soundlab/badge/?version=latest)](https://soundlab.readthedocs.io/en/latest/)
+[![License: BSD 3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/gbeckers/soundexplorer/blob/main/LICENSE)
+
 Soundlab is a Python library for bioacoustic analysis. Compute spectrograms,
 spectra and peak frequency contours, measure acoustic features, or split
 a trill into syllables. Use [sound](https://github.com/gbeckers/sound)
