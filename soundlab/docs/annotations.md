@@ -7,7 +7,7 @@ its annotations without changing either file.
 
 ## Start with a recording
 
-In [Sound Explorer](https://github.com/gbeckers/soundexplorer/blob/main/soundexplorer/docs/browser.md#annotations),
+In [Sound Explorer](https://github.com/gbeckers/soundexplorer/blob/main/soundexplorer/docs/annotations.md),
 select a call, choose **File ▸ Annotate selection…** and label it `call`.
 Repeat for other calls. Use the same source in Python that you opened
 in the browser. The default documents for `night.wav` and `night.sound.yaml`

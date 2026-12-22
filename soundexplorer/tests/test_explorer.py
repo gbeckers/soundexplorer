@@ -386,3 +386,51 @@ def test_the_browser_follows_a_sidecar_that_is_saved(app, folder):
     assert (view.start, view.stop, view.channels, view.selection) == looked_at
     assert view.finish() and view._wave_label(0).endswith(" Pa")
     window.close()
+
+
+def test_first_recording_walkthrough(app, tmp_path):
+    """Follow docs/first-recording.md with six pieces sharing a recorder timestamp."""
+    from sound import annotations_path, read_annotation_file
+    from soundexplorer.explorer import _BROWSER_TAB
+
+    originals = {}
+    for i in range(6):
+        path = tmp_path / f"part{i}.wav"
+        originals[path] = wav_bytes(
+            ramp(480 if i < 5 else 240, 2, i * 480),
+            48000,
+            extra=bext_chunk("2013-08-02", "21:46:15"),
+        )
+        path.write_bytes(originals[path])
+
+    window = ExplorerWindow(tmp_path)
+    window.tabs.setCurrentIndex(_EDITOR_TAB)
+    select(window, *originals)
+    editor = window.editor
+    assert [len(segment) for segment in editor.segments] == [5, 1]
+    editor.unstack([0])
+    editor.sort_by_name()
+    editor.start.setText("2013-09-02T16:47:13")
+    editor.timezone.setCurrentText("America/Costa_Rica")
+    target = tmp_path / "night.sound.yaml"
+    assert editor.check() and editor.save_as(target)
+    assert window.selected_paths() == (target,)
+
+    window.tabs.setCurrentIndex(_BROWSER_TAB)
+    browser = window.browser
+    assert browser.sound.nframes == 2640 and browser.sound.nchannels == 2
+    assert browser.sound.datetime_at(0).isoformat() == "2013-09-02T16:47:13-06:00"
+
+    # Select across a file boundary and reselect the saved annotation.
+    browser.view.select(360, 600, 1000, 4000)
+    assert browser.annotate("call")
+    document = read_annotation_file(annotations_path(target), sound=browser.sound)
+    assert document.annotations[0].label == "call"
+    browser.view.clear_selection()
+    browser.select_annotation(0)
+    excerpt = tmp_path / "call.wav"
+    assert browser.save_selection(excerpt) and browser.finish_saving()
+    with open_sound(excerpt, dtype="native") as saved:
+        assert (saved.read_frames() == ramp(240, 2, 360)).all()
+    window.close()
+    assert all(path.read_bytes() == data for path, data in originals.items())

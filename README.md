@@ -41,7 +41,7 @@ Programs for scientists and nature recordists who work with audio recordings, bu
   arrays and stereo pairs.
 - Time of day on the axis when the recording knows when it started.
 
-See [Using the sound browser](soundexplorer/docs/browser.md) for all of it.
+See [the browser guide](soundexplorer/docs/browser.md) and [keyboard shortcuts](soundexplorer/docs/shortcuts.md).
 
 **An explorer for folders of recordings** (`sound-explorer`)
 
@@ -54,7 +54,7 @@ See [Using the sound browser](soundexplorer/docs/browser.md) for all of it.
   right-click, and choose **New recording from selection** to describe them
   as one recording.
 
-See [Using the explorer](soundexplorer/docs/explorer.md).
+See [Browse a folder of recordings](soundexplorer/docs/explorer.md).
 
 **An editor for descriptions of recordings** (`sound-editor`) and **an inspector** (`sound-inspector`)
 
@@ -115,6 +115,10 @@ python -m pip install "soundlab[gui]"
 ```
 
 ## Getting started
+
+Follow [From a memory card to a recording](soundexplorer/docs/first-recording.md)
+to combine files, correct the recorder clock and mark a call.
+[What happens to my files?](soundexplorer/docs/files.md) explains what to keep.
 
 Open a folder of recordings:
 

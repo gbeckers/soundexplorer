@@ -1,11 +1,16 @@
-# Using the inspector
+# Inspect file information
 
 The inspector lists everything that is known about an audio file or a
 recording: how long it is, when it started, its channels, what the recorder
 wrote into it, and where each of these comes from. Use it to find out what a
 recorder stores in its files, or why a recording has the start time it has.
 
-It is the Info tab of the [explorer](explorer.md), and a program of its own.
+In the [explorer](explorer.md), select a recording and open **Info**.
+Use **Edit ▸ Copy selected info rows** or **Copy all info as text** to
+keep a copy. To correct a value, switch to **Sidecar**.
+
+The inspector also runs on its own. The menu names and shortcuts below
+refer to the standalone window.
 
 ## Starting it
 

@@ -1,57 +1,82 @@
 # Sound Explorer
 
-Browse folders of recordings, inspect spectrograms and oscillograms,
-listen to calls and mark what you find.
+Open a folder of recordings, listen to a call and mark where you heard it.
+If your recorder split a night across several files, you can browse them
+as one recording and correct the start time without rewriting the audio.
 
-A recorder may split a night of audio across several files. Describe them
-in a [sidecar](editor.md) to browse them as one recording. You can zoom
-from the whole night to a single call without converting the audio first.
+[Install Sound Explorer](installing.md) and follow
+[From a memory card to a recording](first-recording.md).
+You can use your own files. No programming is needed.
 
-![The explorer with a night of recording selected](images/explorer-overview.png)
+![Six audio files listed beside the selected sidecar showing a night of rainforest sound](images/explorer-overview.png)
 
-## Getting started
+## What would you like to do?
 
-[Install Sound Explorer](installing.md), then open a folder of recordings.
+| Task | Where to start |
+|---|---|
+| Find a recording by date or duration | [Browse a folder](explorer.md) and [inspect the file information](inspector.md) |
+| Hear a call or slow down ultrasound | [Listen and zoom](browser.md) or [choose a channel](channels.md) |
+| Check a time, frequency or level | [Select and measure a sound](selection.md) |
+| Correct a recorder clock or name microphones | [Describe the recording in a sidecar](editor.md) |
+| Return to a call later | [Mark an interval or a point](annotations.md) |
+| Share a sound or send labels to Raven | [Save an excerpt](export.md) or [export a selection table](annotations.md#exporting-intervals) |
 
-```sh
-sound-explorer /path/to/recordings
-```
+A **sidecar** is a small text file beside the audio. It tells Sound
+Explorer which files belong together and what you know about them.
+[What happens to my files?](files.md) explains what to keep together
+when you move or share a recording.
 
-Select a file in the [explorer](explorer.md). In the [browser](browser.md),
-scroll to zoom, drag to move, Shift + drag to select and press Space to play.
-Use the [Info tab](inspector.md) to inspect file metadata and the
-[Sidecar tab](editor.md) to describe the recording or correct its start time.
-
-Developers can [embed the browser](embedding.md) in a PySide6 application.
-See the [Python API](api.md) and [release notes](releases.md).
-
-:::{note}
 Sound Explorer is in alpha. Names, file formats and behaviour may change.
-Browsing and annotating leave the audio unchanged. When saving a selection,
-check the destination audio and sidecar before confirming replacement.
-:::
+See the [release notes](releases.md), [shortcuts](shortcuts.md) and
+[display and playback settings](settings.md).
+
+For developers, see [opening a recording from Python](python.md),
+[embedding the browser](embedding.md) and the [Python API](api.md).
 
 ```{toctree}
-:caption: Using Sound Explorer
-:maxdepth: 2
+:caption: Getting started
+:maxdepth: 1
 
 installing
+first-recording
+files
+```
+
+```{toctree}
+:caption: Organize recordings
+:maxdepth: 2
+
 explorer
-browser
-editor
 inspector
+editor
+```
+
+```{toctree}
+:caption: Browse and listen
+:maxdepth: 2
+
+browser
+selection
+channels
+annotations
+export
+```
+
+```{toctree}
+:caption: Reference
+:maxdepth: 2
+
+shortcuts
+settings
+overview
+releases
 ```
 
 ```{toctree}
 :caption: For developers
-:maxdepth: 2
-
-embedding
-api
-```
-
-```{toctree}
 :maxdepth: 1
 
-releases
+python
+embedding
+api
 ```
