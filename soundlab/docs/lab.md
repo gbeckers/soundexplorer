@@ -5,8 +5,9 @@ of sounds into individual events. The [Python functions](#in-python) work
 in scripts and notebooks without a desktop environment.
 
 The optional [desktop application](installing.md) adds an **annotation mode**
-to the [explorer](explorer.md) and its [browser](browser.md). It uses the
-same analysis functions and lets you review the results as you work.
+to the [explorer](https://github.com/gbeckers/soundexplorer/blob/main/soundexplorer/docs/explorer.md)
+and its [browser](https://github.com/gbeckers/soundexplorer/blob/main/soundexplorer/docs/browser.md).
+It uses the same analysis functions and lets you review the results as you work.
 
 The lab is in development. What it finds and the settings it finds it with
 can change from one version to the next. Each annotation keeps all that its
@@ -308,9 +309,6 @@ Resolve conflicting channels and syllables extending beyond the song
 before marking reviewed. Check warnings about overlap, unassigned events
 and open edges. A preview needs continuous audio coverage of the search
 and background windows, including the padding used in the analysis.
-
-See the [review data model](vocalization-workflow.md#review-decisions-and-storage)
-for how decisions are stored.
 
 ## How edges are found
 

@@ -56,16 +56,16 @@ if call.target_complete:
 require complete coverage of the requested interval.
 
 Episodes use `Sound.slice_frames()` and `Sound.materialize()` from
-`sound` 0.3.0. See the [episode guide](https://github.com/gbeckers/soundexplorer/blob/main/docs/episodes.md).
+`sound` 0.3.0. See the [episode guide](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/episodes.md).
 
 Use `analysis.spectrogram`, `analysis.spectrum` and `analysis.peak_frequency`
 for the target's time-frequency distribution, mean spectrum and peak
-contour. The [analytical spectrogram guide](https://github.com/gbeckers/soundexplorer/blob/main/docs/representations.md)
+contour. The [analytical spectrogram guide](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/representations.md)
 also shows how to use the standalone functions with NumPy arrays.
 
 ## Numerical features
 
-Use [`soundlab.features`](https://github.com/gbeckers/soundexplorer/blob/main/docs/features.md) to measure spectral entropy
+Use [`soundlab.features`](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/features.md) to measure spectral entropy
 and flatness, summarize weighted distributions or describe changes in a
 frequency contour. These functions accept arrays directly.
 
@@ -80,7 +80,7 @@ soundlab recording.wav
 ```
 
 Open a recording or a folder to review, label and correct events in
-Sound Explorer. See the [installation guide](https://github.com/gbeckers/soundexplorer/blob/main/docs/installing.md)
+Sound Explorer. See the [installation guide](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/installing.md)
 for both options.
 
 **In development.** Algorithms and settings may change between versions.

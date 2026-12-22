@@ -2,7 +2,7 @@
 
 Run it after a change to how the programs look::
 
-    python docs/screenshots.py /path/to/recordings
+    python soundexplorer/docs/screenshots.py /path/to/recordings
 
 The pictures are of the author's recordings, which are not in the repository;
 ``RECORDING``, ``NIGHT`` and ``TAKES`` below say where they are under the

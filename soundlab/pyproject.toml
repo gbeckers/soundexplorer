@@ -28,6 +28,11 @@ gui = [
     "soundexplorer>=0.1.0,<0.2",
 ]
 test = ["pytest-cov>=3.0"]
+docs = [
+    "sphinx>=8",
+    "myst-parser>=4",
+    "furo>=2024.8",
+]
 dev = [
     "ruff>=0.15",
     "mypy>=1.11",
@@ -39,7 +44,7 @@ dev = [
 soundlab = "soundlab._launch:lab"
 
 [project.urls]
-Documentation = "https://github.com/gbeckers/soundexplorer/blob/main/docs/index.md"
+Documentation = "https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/index.md"
 Homepage = "https://github.com/gbeckers/soundexplorer"
 Issues = "https://github.com/gbeckers/soundexplorer/issues"
 

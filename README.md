@@ -15,7 +15,7 @@ Programs for scientists and nature recordists who work with audio recordings, bu
 > Saving a selection writes audio. Check the destination before confirming
 > replacement, including any matching `.sound.yaml` sidecar.
 
-![The explorer with a recording of a night selected](docs/images/explorer-overview.png)
+![The explorer with a recording of a night selected](soundexplorer/docs/images/explorer-overview.png)
 
 
 ## What is in soundexplorer
@@ -40,7 +40,7 @@ Programs for scientists and nature recordists who work with audio recordings, bu
   arrays and stereo pairs.
 - Time of day on the axis when the recording knows when it started.
 
-See [Using the sound browser](docs/browser.md) for all of it.
+See [Using the sound browser](soundexplorer/docs/browser.md) for all of it.
 
 **An explorer for folders of recordings** (`sound-explorer`)
 
@@ -53,32 +53,32 @@ See [Using the sound browser](docs/browser.md) for all of it.
   right-click, and choose **New recording from selection** to describe them
   as one recording.
 
-See [Using the explorer](docs/explorer.md).
+See [Using the explorer](soundexplorer/docs/explorer.md).
 
 **An editor for descriptions of recordings** (`sound-editor`) and **an inspector** (`sound-inspector`)
 
 A sidecar is a small, readable text file next to your audio files that says
 which files together are one recording, and what the files themselves get
 wrong or leave out: the true sample rate, when the recording started, what
-each channel is. See [Describing a recording](docs/editor.md) and
-[Using the inspector](docs/inspector.md).
+each channel is. See [Describing a recording](soundexplorer/docs/editor.md) and
+[Using the inspector](soundexplorer/docs/inspector.md).
 
 ## What is in soundlab
 
-In [Python](docs/lab.md#in-python), use `snapped` to refine one interval or
+In [Python](soundlab/docs/lab.md#in-python), use `snapped` to refine one interval or
 `split_into` to find the individual events in it. The resulting annotations
 record the search region, settings and background used for the calculation.
 
-For measurements, extract an [episode](docs/episodes.md) with optional
+For measurements, extract an [episode](soundlab/docs/episodes.md) with optional
 surrounding audio. Use `Analysis` to compute a [spectrogram, mean spectrum
-or peak frequency contour](docs/representations.md). The [feature functions](docs/features.md)
+or peak frequency contour](soundlab/docs/representations.md). The [feature functions](soundlab/docs/features.md)
 also work directly on arrays, without a desktop environment.
 
 With the `gui` extra, `soundlab` opens the explorer with an **annotation mode**: draw a rough box
 around a sound and its start and stop are found in the sound; label it from
 the keyboard; split a trill into its elements with one key; mark songs,
 the syllables in them, and noise. Automatic annotations record the settings, background level
-and search region used to estimate their boundaries. See [Using the sound lab](docs/lab.md).
+and search region used to estimate their boundaries. See [Using the sound lab](soundlab/docs/lab.md).
 
 Annotations made in the lab are shown in soundexplorer as they are, with
 their levels and parts, and what soundexplorer changes leaves the rest in
@@ -125,19 +125,12 @@ sound-browser recording.wav
 ```
 
 In the browser: scroll to zoom, drag to move, Shift + drag to select, Space to
-play. The [browser guide](docs/browser.md) has the rest.
+play. The [browser guide](soundexplorer/docs/browser.md) has the rest.
 
 ## Documentation
 
-- [Installing](docs/installing.md)
-- [Using the explorer](docs/explorer.md)
-- [Using the sound browser](docs/browser.md)
-- [Describing a recording](docs/editor.md)
-- [Using the inspector](docs/inspector.md)
-- [Using the sound lab](docs/lab.md)
-- [Analysis episodes](docs/episodes.md), [spectrograms](docs/representations.md) and [features](docs/features.md)
-- [Embedding the browser](docs/embedding.md)
-- [Release notes](docs/releases.md)
+- [Sound Explorer manual](soundexplorer/docs/index.md) and [release notes](soundexplorer/docs/releases.md)
+- [Soundlab manual](soundlab/docs/index.md) and [release notes](soundlab/docs/releases.md)
 
 Reading recordings in your own Python programs is what the
 [sound](https://github.com/gbeckers/sound) library is for.
@@ -152,10 +145,11 @@ To work on the code:
 ```
 git clone https://github.com/gbeckers/soundexplorer
 cd soundexplorer
-pip install -e "./soundexplorer[dev,docs]" -e "./soundlab[dev]"
+pip install -e "./soundexplorer[dev,docs]" -e "./soundlab[dev,docs]"
 (cd soundexplorer && pytest)
 (cd soundlab && pytest)
-sphinx-build -b html docs docs/_build/html    # the documentation
+python -m sphinx -W -b html soundexplorer/docs soundexplorer/docs/_build/html
+python -m sphinx -W -b html soundlab/docs soundlab/docs/_build/html
 ```
 
 Installing both local packages together lets you test the desktop application
@@ -164,6 +158,46 @@ alone, run `pip install -e "./soundlab[dev]"` in a fresh environment
 and run `(cd soundlab && pytest)`. The two GUI test modules will be skipped.
 
 To work on `sound` at the same time, add `-e ../sound` to the installation command.
+
+To build only the Soundlab manual without Qt, install `./soundlab[docs]`
+in a fresh environment and run the second Sphinx command above.
+To refresh Sound Explorer screenshots, run
+`python soundexplorer/docs/screenshots.py /path/to/recordings`.
+
+The Sound Explorer Read the Docs project uses `.readthedocs.yaml`.
+Configure the Soundlab project to use `soundlab/.readthedocs.yaml`
+in the same repository.
+
+### Reproducing the CI tests
+
+The [CI workflow](https://github.com/gbeckers/soundexplorer/blob/main/.github/workflows/ci.yml)
+runs on pushes and pull requests to `main`. You can also start it from
+**Actions → CI → Run workflow**. It tests Python 3.12, 3.13 and 3.14 on
+Linux, macOS and Windows. A separate Linux job checks formatting, lint,
+types and the documentation build.
+
+To reproduce the test stages, start in the repository root with a fresh
+virtual environment. Set `QT_QPA_PLATFORM` to `offscreen` in your shell
+(`export QT_QPA_PLATFORM=offscreen` in Bash or
+`$env:QT_QPA_PLATFORM = "offscreen"` in PowerShell).
+
+```sh
+python -m pip install "./soundlab[test]"
+python -m pip check
+python -I -X faulthandler .github/test_installed.py soundlab --headless
+
+python -m pip install "./soundexplorer[test]"
+python -m pip check
+python -I -X faulthandler .github/test_installed.py soundexplorer
+python -I -X faulthandler .github/test_installed.py soundlab
+```
+
+These commands build and install wheels from the same checkout. The test
+runner checks where the packages were imported from and disables pytest's
+local `src` path. The first run requires PySide6 and Sound Explorer to be
+absent. The desktop runs require Qt Widgets and Qt Multimedia to load.
+Playback tests that need an output device can skip on machines without one.
+Each test process must exit successfully, including Qt shutdown.
 
 ## History
 

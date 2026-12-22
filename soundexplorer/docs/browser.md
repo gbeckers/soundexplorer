@@ -444,7 +444,7 @@ A marker assigned to one channel by another program appears only in that channel
 ### Annotations made by other programs
 
 Other programs keep more in an annotations file than the browser makes: the
-[sound lab](lab.md) marks songs and the syllables in them, each with its
+[Soundlab](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/lab.md) marks songs and the syllables in them, each with its
 **level**, the annotation it is a **part of**, and **flags**. The browser
 shows such annotations as they are:
 
