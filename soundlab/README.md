@@ -16,6 +16,9 @@ Try [your first analysis](https://github.com/gbeckers/soundexplorer/blob/main/so
 with a synthetic call or [measure annotated calls](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/annotations.md)
 in a recording.
 
+> **Status: alpha.** `soundlab` is in daily use by the author, but API names,
+> file formats, and behavior can still change between versions.
+
 ## Installation
 
 For scripts and notebooks, install the library with Python 3.12 or newer.

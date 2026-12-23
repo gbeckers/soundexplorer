@@ -15,6 +15,9 @@ When saving a selection as WAVE, check both filenames in the confirmation
 dialog. Replacing an export can also replace or remove its `.sound.yaml`
 sidecar. Choose a new name to keep the previous export and its metadata.
 
+> **Status: alpha.** `soundexplorer` is in daily use by the author, but API names,
+> file formats, and behavior can still change between versions.
+
 ## Getting started
 
 Use Python 3.12 or newer. Install Sound Explorer and start the explorer.
