@@ -2,6 +2,11 @@
 
 See [Installing](installing.md) for setup instructions.
 
+## Unreleased
+
+- The [annotation controls](lab.md) can fold in Sound Explorer versions
+  that support collapsible settings. Assisted review opens them automatically.
+
 ## Soundlab 0.2.0
 
 For scripts and notebooks, install `soundlab`. If you use the desktop

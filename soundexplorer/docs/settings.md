@@ -2,8 +2,15 @@
 
 ![The settings panel](images/browser-settings.png)
 
-The **Settings** button (Ctrl+,) shows or hides a panel on the right. Settings
-are kept between sessions. Each has a tooltip.
+The **Settings** button (Ctrl+,) shows or hides the panel on the right.
+Click any heading to fold or unfold that section. You can also press Tab to
+focus a heading and Space to toggle it. Folding hides the controls and leaves
+their values in effect.
+
+Initially **Spectrogram** and **Colours** are open. Click **Playing** for
+playback options or **Also show** for overlays and selection details. The
+browser remembers which sections you leave open between sessions. If the
+controls still extend below the window, scroll within the panel.
 
 ## Spectrogram
 

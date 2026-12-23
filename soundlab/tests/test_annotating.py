@@ -1795,6 +1795,36 @@ def test_manual_review_never_runs_detector(window, wav, monkeypatch, app):
     assert review.manual_action.isEnabled() and not tools.form.isHidden()
 
 
+def test_annotation_section_follows_review_mode(window, app):
+    panel, tools = window.panel, window.tools
+    section = tools.section
+    if section is None:
+        pytest.skip("Sound Explorer before folding sections")
+    assert panel.store_annotations([review_song()])
+    review = tools.review
+    window.resize(950, 500)
+    panel.settings_action.setChecked(True)
+    tools.form.more.setChecked(True)
+    settings = tools.settings
+    section.setExpanded(False)
+    assert tools.settings == settings
+    review.manual_action.trigger()
+    review.action.trigger()
+    assert review.manual and section.isHidden()
+    review.close()
+    assert not section.isHidden() and not section.isExpanded()
+    review.manual_action.trigger()
+    review.action.trigger()
+    app.processEvents()
+    assert section.isExpanded() and tools.form.advanced.isVisible()
+    assert section.button.text() == "Syllable segmentation"
+    threshold = tools.form.threshold_db
+    viewport = panel.settings_panel.viewport()
+    assert viewport.rect().contains(
+        threshold.mapTo(viewport, threshold.rect().center())
+    )
+
+
 def test_manual_review_channels_tab_and_return_to_assisted(window, wav):
     from PySide6.QtWidgets import QMenu
 

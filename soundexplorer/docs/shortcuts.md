@@ -26,7 +26,7 @@ menu shortcuts listed below.
 
 | Key | What it does |
 |---|---|
-| Space | Play, pause, go on |
+| Space | Play, pause, go on. On a focused settings heading, fold or unfold the section. |
 | Left, Right | Move by a fifth of the view |
 | Up, `+` | Zoom in |
 | Down, `-` | Zoom out |

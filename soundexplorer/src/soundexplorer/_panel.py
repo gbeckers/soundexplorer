@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
     QFrame,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QMenu,
@@ -55,6 +54,7 @@ from ._render import _COLORMAPS, ViewSettings, _calibration
 from ._selection_info import SelectionInfo
 from ._view import SpectrogramView, _clock
 from .overview import OverviewProvider
+from .sections import SettingsSection
 
 
 class _TickMenu(QMenu):
@@ -1008,7 +1008,7 @@ class BrowserPanel(QStackedWidget):
 
     # --- settings --------------------------------------------------------
 
-    def _build_settings(self) -> QWidget:
+    def _build_settings(self) -> QScrollArea:
         """The panel of settings: one box of widgets for each kind of setting."""
         self.overview = QComboBox()
         self.overview.addItem("Progressive", "progressive")
@@ -1180,9 +1180,15 @@ class BrowserPanel(QStackedWidget):
         }
         inside = QWidget()
         boxes = QVBoxLayout(inside)
-        for title, rows in (
+        boxes.setContentsMargins(6, 4, 6, 4)
+        boxes.setSpacing(2)
+        self._sections: dict[str, SettingsSection] = {}
+        self._section_store: QSettings | None = None
+        for key, title, expanded, rows in (
             (
+                "spectrogram",
                 "Spectrogram",
+                True,
                 (
                     ("Overview", self.overview),
                     ("Window (ms)", self.window_duration),
@@ -1192,7 +1198,9 @@ class BrowserPanel(QStackedWidget):
                 ),
             ),
             (
+                "colours",
                 "Colours",
+                True,
                 (
                     ("Colormap", self.colormap),
                     ("Levels", self.auto_levels),
@@ -1204,7 +1212,9 @@ class BrowserPanel(QStackedWidget):
                 ),
             ),
             (
+                "playing",
                 "Playing",
+                False,
                 (
                     ("Speed", self.play_speed),
                     ("Gain", self.play_gain),
@@ -1213,7 +1223,9 @@ class BrowserPanel(QStackedWidget):
                 ),
             ),
             (
+                "also_show",
                 "Also show",
+                False,
                 (
                     (None, self.scale_bar),
                     (None, self.selection_labels),
@@ -1223,8 +1235,10 @@ class BrowserPanel(QStackedWidget):
                 ),
             ),
         ):
-            box = QGroupBox(title)
+            box = QWidget()
             form = QFormLayout(box)
+            form.setContentsMargins(6, 0, 4, 2)
+            form.setVerticalSpacing(3)
             if title == "Colours":
                 self._levels_form = form
             for label, widget in rows:
@@ -1234,11 +1248,13 @@ class BrowserPanel(QStackedWidget):
                     form.addRow(label, widget)
             if title == "Spectrogram" and self._host_overview:
                 form.setRowVisible(self.overview, False)
-            boxes.addWidget(box)
+            section = SettingsSection(title, box, expanded=expanded)
+            self._sections[key] = section
+            boxes.addWidget(section)
         boxes.addStretch(1)
         self._settings_boxes = boxes  # tools add theirs: see add_settings
         self._settings_inside = inside
-        width = inside.sizeHint().width()  # with every row there is
+        width = self._settings_content_width()  # before hiding any level rows
 
         # A host-supplied overview must leave the standalone preference intact.
         if self._host_overview:
@@ -1261,7 +1277,7 @@ class BrowserPanel(QStackedWidget):
         panel.setWidgetResizable(True)
         panel.setFrameShape(QFrame.Shape.NoFrame)
         panel.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        panel.setMinimumWidth(width)
+        panel.setMinimumWidth(width + panel.verticalScrollBar().sizeHint().width())
         return panel
 
     @property
@@ -1414,6 +1430,7 @@ class BrowserPanel(QStackedWidget):
             int(stored("panel/width", self._settings_width)),
             self.settings_panel.minimumWidth(),
         )
+        self.restore_sections(store)
         shown = bool(stored("panel/open", False))
         self.settings_action.setChecked(shown)
         self._store = store
@@ -1431,14 +1448,44 @@ class BrowserPanel(QStackedWidget):
         """Put ``widget`` under the picture, over the selection details."""
         self._below_view.addWidget(widget)
 
+    def restore_sections(self, store: QSettings) -> None:
+        """Remember only section expansion when the host manages view settings."""
+        self._section_store = store
+        for key, section in self._sections.items():
+            section.restore(store, f"panel/sections/{key}")
+
+    def add_settings_section(
+        self, key: str, title: str, widget: QWidget, *, expanded: bool = True
+    ) -> SettingsSection:
+        """Add a folding tool group with a stable, unique preference key."""
+        if key in self._sections:
+            raise ValueError(f"Duplicate settings section: {key}")
+        section = SettingsSection(title, widget, expanded=expanded)
+        self._sections[key] = section
+        self.add_settings(section)
+        if self._section_store is not None:
+            section.restore(self._section_store, f"panel/sections/{key}")
+        return section
+
     def add_settings(self, widget: QWidget) -> None:
         """Put ``widget``, a box of settings of a tool, last in the settings
         panel."""
         boxes = self._settings_boxes
         boxes.insertWidget(boxes.count() - 1, widget)  # before the stretch
-        self.settings_panel.setMinimumWidth(self._settings_inside.sizeHint().width())
-        self._settings_width = max(
-            self._settings_width, self.settings_panel.minimumWidth()
+        width = self._settings_content_width()
+        width += self.settings_panel.verticalScrollBar().sizeHint().width()
+        self._settings_width = max(self._settings_width, width)
+        self.settings_panel.setMinimumWidth(
+            max(self.settings_panel.minimumWidth(), width)
+        )
+
+    def _settings_content_width(self) -> int:
+        # Keep the width stable even when the widest section starts folded.
+        margins = self._settings_boxes.contentsMargins()
+        widest = max(s.content.sizeHint().width() for s in self._sections.values())
+        return max(
+            self._settings_inside.sizeHint().width(),
+            widest + margins.left() + margins.right(),
         )
 
     def add_status(self, note: Callable[[], str]) -> None:

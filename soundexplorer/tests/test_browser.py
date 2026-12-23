@@ -133,6 +133,63 @@ def test_settings_are_in_a_panel_that_is_hidden_at_first(window, app):
     assert view.width() == width
 
 
+def test_settings_sections_fold_independently(window, app, tmp_path):
+    panel = window.panel
+    store = QSettings(str(tmp_path / "layout.ini"), QSettings.Format.IniFormat)
+    panel.restore(store)
+    panel.settings_action.setChecked(True)
+    app.processEvents()
+    spec, colours, playing, extra = panel._sections.values()
+    assert panel.window_duration.isVisible() and panel.db_range.isVisible()
+    assert not panel.play_gain.isVisible() and not panel.guides.isVisible()
+    before = panel.view.settings
+    width = panel.view.width()
+    height = panel._settings_inside.sizeHint().height()
+    edits = []
+    panel.settings_changed.connect(lambda: edits.append(True))
+    button = spec.button
+    QTest.mouseClick(
+        button, Qt.MouseButton.LeftButton, pos=QPoint(button.width() - 6, 8)
+    )
+    app.processEvents()
+    assert not panel.window_duration.isVisible() and colours.isExpanded()
+    assert panel._settings_inside.sizeHint().height() < height
+    playing.button.setFocus(Qt.FocusReason.TabFocusReason)
+    QTest.keyClick(playing.button, Qt.Key.Key_Space)
+    colours.setExpanded(False)
+    colours.setExpanded(True)
+    app.processEvents()
+    assert panel.play_gain.isVisible() and not extra.isExpanded()
+    assert panel.db_range.isVisible() and not panel.db_high.isVisible()
+    assert panel.view.settings == before and not edits and panel.view.width() == width
+
+    other = BrowserWindow()
+    other.panel.restore(store)
+    assert [s.isExpanded() for s in other.panel._sections.values()] == [
+        False,
+        True,
+        True,
+        False,
+    ]
+    other.close()
+
+
+def test_section_preferences_are_separate_from_view_settings(window, tmp_path):
+    panel = window.panel
+    store = QSettings(str(tmp_path / "layout.ini"), QSettings.Format.IniFormat)
+    store.setValue("window_ms", 123)
+    store.setValue("panel/sections/tool", False)
+    panel.restore_sections(store)
+    assert panel.window_ms != 123 and panel.store is None
+    section = panel.add_settings_section("tool", "Tool", QComboBox())
+    assert not section.isExpanded()
+    section.setTitle("Another title")
+    section.setExpanded(True)
+    assert store.value("panel/sections/tool", type=bool)
+    with pytest.raises(ValueError):
+        panel.add_settings_section("tool", "Duplicate", QComboBox())
+
+
 def test_settings_last_between_sessions(app, wav, tmp_path):
     def store():
         return QSettings(str(tmp_path / "browser.ini"), QSettings.Format.IniFormat)

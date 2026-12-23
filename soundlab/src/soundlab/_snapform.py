@@ -176,6 +176,7 @@ class SnapForm(QGroupBox):
         buttons.addWidget(self.make_default)
 
         main = QFormLayout()
+        main.setVerticalSpacing(3)
         main.addRow("Threshold", self.threshold_db)
         main.addRow("Shortest gap", self.min_gap)
         main.addRow("Shortest sound", self.min_duration)
@@ -183,6 +184,7 @@ class SnapForm(QGroupBox):
         main.addRow("Cut echo", self.decay_db)
         self.advanced = QWidget()
         self.advanced_layout = more = QFormLayout(self.advanced)
+        more.setVerticalSpacing(3)
         more.setContentsMargins(0, 0, 0, 0)
         more.addRow("Window", self.window_size)
         more.addRow("Step", self.hop)
@@ -198,6 +200,8 @@ class SnapForm(QGroupBox):
         self.more.toggled.connect(self._show_advanced)
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 0, 4, 2)
+        layout.setSpacing(2)
         layout.addWidget(self.whose)
         self.policy = QComboBox()
         self.policy.addItems(["Explicit reference", "Automatic margins"])
@@ -282,7 +286,7 @@ class SnapForm(QGroupBox):
         elif own:
             whose = "This recording's own settings, kept in its annotations file."
         else:
-            whose = "The defaults: change one to give this recording its own."
+            whose = "Edits override defaults for this recording."
         self.whose.setText(whose)
         self.use_defaults.setEnabled(own and not box)
         self.make_default.setEnabled(settings != defaults)

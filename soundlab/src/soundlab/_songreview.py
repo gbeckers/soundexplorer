@@ -480,18 +480,31 @@ class SongReview(QObject):
         self._form_mode(True)
         if not self.manual:
             panel.settings_action.setChecked(True)
-            if isinstance(panel.settings_panel, QScrollArea):
-                panel.settings_panel.ensureWidgetVisible(self.tools.form)
+            if self.tools.section is not None:
+                self.tools.section.setExpanded(True)
+            # Allow the layout to settle after expanding the section.
+            QTimer.singleShot(0, self, self._reveal_settings)
         self.settings = self.tools.settings
         self._channel_changed()
         view.setFocus()
+
+    def _reveal_settings(self) -> None:
+        if (
+            self.song_id
+            and not self.manual
+            and isinstance(self.panel.settings_panel, QScrollArea)
+        ):
+            self.panel.settings_panel.ensureWidgetVisible(self.tools.form)
 
     def _form_mode(self, active: bool) -> None:
         form = self.tools.form
         for w in (form.only_box, form.use_defaults, form.make_default):
             w.setVisible(not active)
         self.defaults.setVisible(active and not self.manual)
-        form.setVisible(not self.manual)
+        section = self.tools.section
+        if section is not None:
+            section.setVisible(not self.manual)
+        form.setVisible(not self.manual and (section is None or section.isExpanded()))
         for button in (self.preview_button, self.apply_button, self.discard_button):
             button.setVisible(not self.manual)
 

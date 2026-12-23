@@ -4,6 +4,9 @@ See [Installing](installing.md) for setup instructions.
 
 ## Unreleased
 
+- Fold individual [settings sections](settings.md) to make room in short
+  windows. The browser remembers which sections you leave open.
+
 - [Inspect individual samples](browser.md#inspecting-individual-samples)
   with a highlighted dot and a time guide across waveforms and spectrograms.
   At close zoom the browser displays sample time and view duration on

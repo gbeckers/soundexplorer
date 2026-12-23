@@ -20,8 +20,14 @@ soundlab [FOLDER or FILE]
 You can also use `python -m soundlab`. It opens as the explorer does: a folder of
 recordings on the left, and the one you choose on the right. Without a
 folder, the one that was open last time is shown again. The lab's tools are
-in the **Annotate** menu, and its settings in the **Annotation** section at
-the end of the settings panel (the **Settings** button, or Ctrl+,).
+in the **Annotate** menu. Open **Settings** (Ctrl+,) to find the annotation
+controls at the bottom of the panel. The heading changes with the task,
+for example **Song snapping** or **Syllable segmentation**.
+
+With folding sections in Sound Explorer, click **Spectrogram** and **Colours**
+to make room for the annotation controls. **Advanced** opens within the
+annotation section. Assisted song review opens the section and brings it
+into view. Manual review hides it.
 
 From Python, `soundlab.lab.LabBrowserWindow` is the browser of one recording
 with the same tools.

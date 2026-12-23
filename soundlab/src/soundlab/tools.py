@@ -64,7 +64,15 @@ class LabTools(QObject):
 
         panel.add_below_view(self.annotator.strip_area)
         self.review = SongReview(self)
-        panel.add_settings(self.form)
+        self.section = None
+        if hasattr(panel, "add_settings_section"):
+            self.section = panel.add_settings_section(
+                "annotation", self.form.title(), self.form
+            )
+            self.form.setTitle("")
+            self.form.setFlat(True)
+        else:  # Sound Explorer 0.1.0
+            panel.add_settings(self.form)
         panel.add_status(self.annotator.describe)
         self.annotator.changed.connect(panel.refresh_status)
         self.annotator.changed.connect(self._show)
@@ -201,7 +209,7 @@ class LabTools(QObject):
             not (annotator.pending and annotator.pending.reference)
         )
         self.form.setEnabled(not noise and not self.panel.annotations_error)
-        self.form.setTitle(
+        (self.section or self.form).setTitle(
             "Song background"
             if replacing
             else "Noise · kept as drawn"

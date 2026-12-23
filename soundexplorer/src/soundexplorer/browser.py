@@ -64,11 +64,13 @@ from ._reference import EVENTS, TITLE, TRAIN, ReferenceSound
 from ._render import ViewSettings, colormap_colors
 from ._view import SpectrogramView
 from .inspector import _FILE_FILTER
+from .sections import SettingsSection
 
 __all__ = [
     "BrowserPanel",
     "BrowserWindow",
     "Selection",
+    "SettingsSection",
     "Source",
     "SpectrogramView",
     "ViewSettings",

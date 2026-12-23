@@ -121,6 +121,21 @@ Use `panel.add_below_view(widget)` for controls like the example's button,
 `panel.add_status(callback)` for a short status message. See the
 [reference](api.md#building-on-the-browser) for the tool interface.
 
+For a group that folds like the built-in sections, pass a widget containing
+the controls and give it a unique, stable key. The title can change while
+the key stays the same.
+
+```python
+section = panel.add_settings_section("measurements", "Measurements", controls,
+                                     expanded=False)
+section.setExpanded(True)  # for example, when starting a measurement
+```
+
+`panel.restore(store)` remembers the expansion of each section, including
+those added later. If your application manages the view itself, use
+`panel.restore_sections(store)` to remember just the folds in a Qt
+`QSettings` store.
+
 ## Host-managed annotations
 
 If your application already stores annotations, choose
