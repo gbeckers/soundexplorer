@@ -369,6 +369,8 @@ class ExplorerWindow(QMainWindow):
             if (item := self._find(path, reveal=True)) is not None:
                 item.setSelected(True)
         del blocker
+        # Qt can otherwise repaint only the formerly selected row after clear().
+        self.tree.viewport().update()
 
     def _populate(self, parent: QTreeWidgetItem, directory: Path) -> None:
         """Add the folders, audio files and sidecars in ``directory``."""

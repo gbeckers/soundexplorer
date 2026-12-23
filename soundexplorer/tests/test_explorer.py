@@ -9,7 +9,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 pytest.importorskip("yaml")
 
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QMessageBox, QStyledItemDelegate
 
 from sound import load_sidecar, open_sound, write_sidecar
 from soundexplorer.explorer import _EDITOR_TAB, _INFO_TAB, ExplorerWindow
@@ -80,6 +81,38 @@ def test_lists_folders_first_and_fills_them_when_opened(app, folder):
         "2025-05-03 04:02:00",
         "",
     ]
+
+
+def test_switching_folders_repaints_all_visible_rows(app, tmp_path):
+    # A model check or a grab() that forces a repaint would miss stale pixels.
+    painted = {}
+
+    class RowDelegate(QStyledItemDelegate):
+        def paint(self, painter, option, index):
+            super().paint(painter, option, index)
+            if index.column() == 0:
+                painted[index.row()] = index.data()
+
+    first, second = tmp_path / "first", tmp_path / "second"
+    for root in (first, second):
+        for i in range(5):
+            (root / f"{root.name}-{i}").mkdir(parents=True)
+
+    window = ExplorerWindow(first)
+    tree = window.tree
+    delegate = RowDelegate(tree)
+    tree.setItemDelegate(delegate)
+    try:
+        window.show()
+        tree.setCurrentItem(tree.topLevelItem(0))
+        QTest.qWait(50)
+        assert len(painted) == 5
+        painted.clear()
+        assert window.set_root(second)
+        QTest.qWait(50)
+        assert painted == {i: f"second-{i}" for i in range(5)}
+    finally:
+        window.close()
 
 
 def test_rows_show_sidecars_and_what_they_describe(app, folder):
