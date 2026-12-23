@@ -62,7 +62,8 @@ from sound import (
 )
 
 from ._qt import application
-from .browser import BrowserPanel
+from ._reference import TITLE, ReferenceSound
+from .browser import BrowserPanel, browse
 from .editor import EditorPanel, _natural_key
 from .inspector import InfoPanel, is_sidecar, sidecar_for, tree_items
 
@@ -221,6 +222,11 @@ class ExplorerWindow(QMainWindow):
         file_menu.addAction(
             action("&Open folder…", self.choose_root, QKeySequence.StandardKey.Open)
         )
+        self.open_reference_action = action(
+            "Open reference sound",
+            lambda: browse(ReferenceSound(), title=TITLE, block=False),
+        )
+        file_menu.addAction(self.open_reference_action)
         self._reload_action = action(
             "&Reload", self.reload, QKeySequence.StandardKey.Refresh
         )

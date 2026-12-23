@@ -208,6 +208,7 @@ class _Picture:
 
     image: QImage
     pixels: np.ndarray  # what the image is a view on
+    bin_hz: float
     start: float
     stop: float
     low: np.ndarray
@@ -288,11 +289,12 @@ def paint_pictures(
     offsets = [c.offset if c else 0.0 for c in calibrations]
     scales = [c.scale if c else 1.0 for c in calibrations]
     groups = [c.reference if c else None for c in calibrations]
-    # Of the frequencies that are shown.
+    # Include bins whose half-bin cells overlap the visible frequency band.
+    # An odd transform has no Nyquist bin.
     nbins = levels[0].shape[1]
-    nyquist = request.sound.samplerate / 2
-    first = min(int(low / nyquist * nbins), nbins - 1)
-    last = max(math.ceil(high / nyquist * nbins), first + 1)
+    bin_hz = request.sound.samplerate / (request.nfft * request.padding)
+    first = min(math.floor(low / bin_hz + 0.5), nbins - 1)
+    last = min(math.ceil(high / bin_hz + 0.5), nbins)
     highest = [float(level[have, first:last].max(initial=-200.0)) for level in levels]
     largest = [
         float(
@@ -349,6 +351,7 @@ def paint_pictures(
         pictures[channel] = _Picture(
             image,
             pixels,
+            bin_hz,
             request.start,
             request.stop,
             np.where(waveform, snap.low, 0),

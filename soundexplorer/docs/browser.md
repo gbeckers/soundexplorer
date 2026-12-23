@@ -5,6 +5,9 @@ You can also open a single recording with `sound-browser` and choose
 **File ▸ Open…** or drop a file on the window. Open the audio file for
 the original recording or its [sidecar](editor.md) for your corrections.
 
+Choose **File ▸ Open reference sound** to [check the display](reference-sound.md)
+using tones and impulses at known frequencies and times.
+
 Click in the picture to give it keyboard focus. Point at a sound and
 scroll up to zoom in. Drag left or right to move through time. Press
 Space to play or pause and Home to return to the whole recording.

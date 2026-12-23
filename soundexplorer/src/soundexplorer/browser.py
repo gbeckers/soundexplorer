@@ -44,9 +44,15 @@ import sys
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-from PySide6.QtCore import QEventLoop, QSettings, Signal
+from PySide6.QtCore import QEventLoop, QSettings, Qt, Signal
 from PySide6.QtGui import QAction, QDragEnterEvent, QDropEvent, QKeySequence
-from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow
+from PySide6.QtWidgets import (
+    QApplication,
+    QDockWidget,
+    QFileDialog,
+    QMainWindow,
+    QTextBrowser,
+)
 
 from sound import Sound
 
@@ -54,6 +60,7 @@ from ._navigation import Selection
 from ._panel import BrowserPanel
 from ._qt import application
 from ._readers import Source
+from ._reference import EVENTS, TITLE, TRAIN, ReferenceSound
 from ._render import ViewSettings, colormap_colors
 from ._view import SpectrogramView
 from .inspector import _FILE_FILTER
@@ -72,7 +79,45 @@ __all__ = [
     "take_options",
 ]
 
-_HINT = "Open an audio file or sidecar with File ▸ Open, or drop one here."
+_HINT = "Open an audio file or sidecar with File ▸ Open, or drop one here.\nTry File ▸ Open reference sound for an example."
+
+
+def _properties() -> QTextBrowser:
+    """List nominal values independently of the current view and measurements."""
+    rows = []
+    for event in EVENTS:
+        if event in TRAIN:
+            if event == TRAIN[0]:
+                rows.append(
+                    "<tr><td>6.000–6.900</td><td>10 impulses<br>100 ms apart</td>"
+                    "<td>±0.5</td><td>Both</td></tr>"
+                )
+            continue
+        when = f"{event.start_ms / 1000:.3f}"
+        if event.stop_ms is not None:
+            when += f"–{event.stop_ms / 1000:.3f}"
+        signal = ", ".join(map(str, event.tones)) or "Impulse"
+        if event.sweep_to is not None:
+            signal += f" → {event.sweep_to}"
+        channel = "Both" if event.channel is None else f"ch{event.channel}"
+        rows.append(
+            f"<tr><td>{when}</td><td>{signal}</td><td>{event.amplitude:g}</td><td>{channel}</td></tr>"
+        )
+    text = QTextBrowser()
+    text.setHtml(
+        "<b>10 seconds · 48 kHz · stereo</b><br>Start playback at low volume."
+        "<p>Use a 10 ms window without padding for 100 Hz bins. "
+        "Zoom into the first impulse to check frame 24000. "
+        "Compare the sweep at 5.500 s with 10000 Hz.</p>"
+        "<table cellpadding='2'><tr><th>Time (s)</th><th>Signal (Hz)</th>"
+        "<th>Peak (FS)</th><th>Channel</th></tr>"
+        + "".join(rows)
+        + "</table><p>Peak per tone or signed impulse amplitude. "
+        "The train alternates signs, starting positive.</p>"
+        "<p>Use <b>View ▸ Show reference markers</b> to compare the picture "
+        "with the expected times and frequencies.</p>"
+    )
+    return text
 
 
 class BrowserWindow(QMainWindow):
@@ -115,6 +160,11 @@ class BrowserWindow(QMainWindow):
         file_menu.addAction(
             action("&Open…", self.choose_file, QKeySequence.StandardKey.Open)
         )
+        self.open_reference_action = action(
+            "Open reference sound", self._open_reference
+        )
+        file_menu.addAction(self.open_reference_action)
+        file_menu.addAction(self.panel.save_reference_action)
         file_menu.addAction(self.panel.save_action)
         file_menu.addAction(self.panel.annotate_action)
         file_menu.addAction(self.panel.raven_action)
@@ -147,6 +197,14 @@ class BrowserWindow(QMainWindow):
         view_menu.addActions(self._view_actions)
         view_menu.addSeparator()
         view_menu.addAction(self.panel.settings_action)
+        self.markers = QAction("Show reference markers", self, checkable=True)
+        self.markers.toggled.connect(view.set_reference_markers)
+        view_menu.addAction(self.markers)
+        self.properties = QDockWidget("Reference sound properties", self)
+        self.properties.setObjectName("reference-properties")
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.properties)
+        self.properties.hide()
+        view_menu.addAction(self.properties.toggleViewAction())
 
         #: The menu of annotating; a tool puts its own actions in it too.
         self.annotate_menu = self.menuBar().addMenu("&Annotate")
@@ -160,6 +218,10 @@ class BrowserWindow(QMainWindow):
         play_menu.addAction(self.panel.play_action)
         play_menu.addAction(self.panel.stop_action)
 
+    def _open_reference(self) -> None:
+        self.panel.show_sound(ReferenceSound(), TITLE)
+        self.panel.view.show_all_frequencies()
+
     def _sync(self) -> None:
         """Make title and menus follow what the panel shows."""
         panel = self.panel
@@ -168,6 +230,18 @@ class BrowserWindow(QMainWindow):
         )
         for act in self._view_actions:
             act.setEnabled(panel.sound is not None)
+        reference = isinstance(panel.sound, ReferenceSound)
+        self.panel.save_reference_action.setVisible(reference)
+        self.markers.setVisible(reference)
+        self.properties.toggleViewAction().setVisible(reference)
+        if reference:
+            if self.properties.widget() is None:
+                self.properties.setWidget(_properties())
+            self.properties.show()
+            self.resizeDocks([self.properties], [385], Qt.Orientation.Horizontal)
+        else:
+            self.markers.setChecked(False)
+            self.properties.hide()
 
     def choose_file(self) -> None:
         source = self.panel.source

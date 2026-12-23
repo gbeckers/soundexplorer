@@ -4,6 +4,13 @@ See [Installing](installing.md) for setup instructions.
 
 ## Unreleased
 
+- **File ▸ Open reference sound** generates a [stereo example](reference-sound.md)
+  with known times, frequencies and amplitudes. Show optional markers or
+  export the entire example as a WAVE file.
+- Corrected a frequency offset in the spectrogram image. Each FFT bin
+  now appears at its centre frequency. The pointer and automatic colour
+  range use the same bin spacing, including for odd FFT lengths.
+  The change leaves the underlying spectra and selection measurements unchanged.
 - The [spectrogram window](settings.md#spectrogram) now follows the
   requested duration across recordings. Choose a preset or enter a
   duration in milliseconds. Previous frame counts have no stored sample

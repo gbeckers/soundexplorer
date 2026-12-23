@@ -127,6 +127,16 @@ def point(view, x: float, y: float) -> None:
     )
 
 
+def reference_picture() -> None:
+    window = BrowserWindow()
+    window.resize(1200, 780)
+    window.show()
+    window.open_reference_action.trigger()
+    settle(window)
+    grab(window, "reference-sound")
+    window.close()
+
+
 def browser_pictures(recording: Path, replace: dict[str, str]) -> None:
     window = BrowserWindow(recording)
     window.resize(960, 600)
@@ -242,6 +252,7 @@ def main() -> int:
     root = parser.parse_args().recordings.resolve()
     application(sys.argv[:1])
     IMAGES.mkdir(exist_ok=True)
+    reference_picture()
 
     with tempfile.TemporaryDirectory() as temporary:
         shown = Path(temporary).resolve() / "recordings"

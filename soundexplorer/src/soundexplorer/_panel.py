@@ -50,6 +50,7 @@ from ._exports import choose_export
 from ._navigation import Selection, playback_page
 from ._player import Feed, Player
 from ._readers import Source, _Saver
+from ._reference import ReferenceSound
 from ._render import _COLORMAPS, ViewSettings, _calibration
 from ._selection_info import SelectionInfo
 from ._view import SpectrogramView, _clock
@@ -208,6 +209,9 @@ class BrowserPanel(QStackedWidget):
         )
         self.save_action.triggered.connect(self.choose_save)
         self.save_action.setEnabled(False)
+        self.save_reference_action = QAction("Save reference sound as…", self)
+        self.save_reference_action.setEnabled(False)
+        self.save_reference_action.triggered.connect(self._save_reference)
         self._saver: _Saver | None = None
         self._saving: QProgressDialog | None = None
         self._saved = ""  # what the status line says of the last file written
@@ -363,6 +367,9 @@ class BrowserPanel(QStackedWidget):
             self.sound is not None
             and self.view.selection is not None
             and self._saver is None
+        )
+        self.save_reference_action.setEnabled(
+            isinstance(self.sound, ReferenceSound) and self._saver is None
         )
 
     def _fill_channels(self, names: Sequence[str]) -> None:
@@ -798,6 +805,22 @@ class BrowserPanel(QStackedWidget):
             fill = 0
         self._start_save(export.target, export.overwrite, fill, export.check)
 
+    def _save_reference(self) -> None:
+        sound = self.sound
+        if not isinstance(sound, ReferenceSound):
+            return
+        export = choose_export(
+            self,
+            "Save reference sound as",
+            Path("reference-48k.wav"),
+            wave=True,
+            source=None,
+        )
+        if export is not None and self.sound is sound:
+            self._start_save(
+                export.target, export.overwrite, None, export.check, whole=True
+            )
+
     def _frames_selected(self) -> tuple[int, int]:
         assert self.view.selection is not None
         return math.floor(self.view.selection.start), math.ceil(
@@ -823,12 +846,14 @@ class BrowserPanel(QStackedWidget):
         overwrite: bool,
         fill: float | None,
         check_destination: Callable[[], None] | None = None,
+        *,
+        whole: bool = False,
     ) -> bool:
-        if self.sound is None or self.source is None or self.view.selection is None:
+        if self.sound is None or self.source is None or self._saver is not None:
             return False
-        if self._saver is not None:
+        if not whole and self.view.selection is None:
             return False
-        start, stop = self._frames_selected()
+        start, stop = (0, self.sound.nframes) if whole else self._frames_selected()
         self._saved = ""
         self._saved_selection = self.view.selection
         self._saver = _Saver(
@@ -843,7 +868,9 @@ class BrowserPanel(QStackedWidget):
         self._saving = QProgressDialog(
             f"Saving to {target.name}…", "Stop", 0, 1000, self
         )
-        self._saving.setWindowTitle("Save selection as")
+        self._saving.setWindowTitle(
+            "Save reference sound as" if whole else "Save selection as"
+        )
         self._saving.setWindowModality(Qt.WindowModality.WindowModal)
         self._saving.setMinimumDuration(400)  # not for what is done at once
         self._saving.setAutoClose(False)
@@ -871,7 +898,7 @@ class BrowserPanel(QStackedWidget):
             dialog.deleteLater()
         if saver.error:
             QMessageBox.warning(
-                self, "Save selection as", f"Nothing was saved.\n\n{saver.error}"
+                self, "Save audio", f"Nothing was saved.\n\n{saver.error}"
             )
         elif not saver.stopped:
             seconds = saver.total / (self.sound.samplerate if self.sound else 1)

@@ -35,6 +35,7 @@ from ._navigation import (
     frequency_band,
 )
 from ._readers import _DetailJob, _Worker
+from ._reference import EVENTS, ReferenceSound
 from ._render import (
     _COLORMAPS,
     _COLOURING,
@@ -170,6 +171,7 @@ class SpectrogramView(QWidget):
         self.selection_band: tuple[float, float] | None = None
         self.selection_modifiers = Qt.KeyboardModifier.NoModifier
         self.reference: Selection | None = None
+        self._reference_markers = False
         self.reference_channel: int | None = None
         self._reference_band: tuple[float, float] | None = None
         self._reference_start: float | None = None
@@ -752,17 +754,17 @@ class SpectrogramView(QWidget):
                 painter.save()
                 painter.setClipRect(plot)
                 painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-                # Its rows are all frequencies, the highest first.
-                image, nyquist = picture.image, sound.samplerate / 2
-                rows = image.height() / nyquist
+                # Row centres represent bins, highest first. DC lies half a
+                # pixel above the bottom edge, regardless of FFT parity.
+                image = picture.image
                 painter.drawImage(
                     QRectF(x0, plot.top(), x1 - x0, plot.height()),
                     image,
                     QRectF(
                         0,
-                        (nyquist - self.high) * rows,
+                        image.height() - 0.5 - self.high / picture.bin_hz,
                         image.width(),
-                        (self.high - self.low) * rows,
+                        (self.high - self.low) / picture.bin_hz,
                     ),
                 )
                 painter.restore()
@@ -779,6 +781,8 @@ class SpectrogramView(QWidget):
                     if above is not None and said == self._wave_label(above)
                     else said,
                 )
+            if self._reference_markers and isinstance(sound, ReferenceSound):
+                self._paint_landmarks(painter, wave, plot, lane)
             # Keep saved outlines and labels on top of review proposals.
             if self.preview and self.annotation_focus:
                 self._paint_preview(painter, plot, lane)
@@ -1125,6 +1129,40 @@ class SpectrogramView(QWidget):
         self._reference_start = None
         self.update()
 
+    def set_reference_markers(self, shown: bool) -> None:
+        """Overlay nominal event positions on the built-in reference sound."""
+        self._reference_markers = shown
+        self.update()
+
+    def _paint_landmarks(
+        self, painter: QPainter, wave: QRectF, plot: QRectF, lane: int
+    ) -> None:
+        painter.save()
+        painter.setClipRect(wave.united(plot))
+        painter.setPen(QPen(QColor("#00c8b8"), 1, Qt.PenStyle.DashLine))
+        for event in EVENTS:
+            if event.channel not in (None, self.channels[lane]):
+                continue
+            start, stop = max(self.start, event.start), min(self.stop, event.stop)
+            if start >= stop:
+                continue
+            for frame in (event.start, event.stop) if event.tones else (event.start,):
+                if self.start <= frame < self.stop:
+                    x = self._x_of(frame)
+                    painter.drawLine(QPointF(x, wave.top()), QPointF(x, plot.bottom()))
+            painter.save()
+            painter.setClipRect(plot)
+            for hz in event.tones:
+                slope = ((event.sweep_to or hz) - hz) / (event.stop - event.start)
+                first = hz + (start - event.start) * slope
+                last = hz + (stop - event.start) * slope
+                painter.drawLine(
+                    QPointF(self._x_of(start), self._y_of(first, lane)),
+                    QPointF(self._x_of(stop), self._y_of(last, lane)),
+                )
+            painter.restore()
+        painter.restore()
+
     def _paint_reference(
         self, painter: QPainter, plot: QRectF, lane: int, region: Selection
     ) -> None:
@@ -1244,7 +1282,7 @@ class SpectrogramView(QWidget):
                     f"no window · showing centre at frame {picture.drawn_centres[column]:.1f}",
                 )
             return None, "no window" if picture.visited[column] else "not inspected"
-        row = round(frequency / (sound.samplerate / 2) * (nbins - 1))
+        row = min(max(round(frequency / picture.bin_hz), 0), nbins - 1)
         return float(picture.level[column, row]), ""
 
     def calibration(self, channel: int) -> _Calibration | None:

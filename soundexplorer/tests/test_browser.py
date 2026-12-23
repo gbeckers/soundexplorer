@@ -2630,3 +2630,104 @@ def test_cached_overview_reports_source_and_independent_availability(app, wav, s
         assert picture.waveform_available[:3].tolist() == [True, True, False]
     finally:
         panel.release()
+
+
+def test_reference_controls_and_full_export(app, tmp_path, monkeypatch, wav):
+    window = BrowserWindow()
+    window.show()
+    panel = window.panel
+    try:
+        assert not window.markers.isVisible()
+        window.open_reference_action.trigger()
+        app.processEvents()
+        assert panel.view.finish()
+        assert window.properties.isVisible()
+        assert "1050" in window.properties.widget().toPlainText()
+        assert not window.markers.isChecked()
+        before = panel.view.grab().toImage()
+        job = panel.view.scan
+        window.markers.trigger()
+        assert panel.view.grab().toImage() != before
+        assert panel.view.scan is job
+        assert panel.save_reference_action.isEnabled()
+        panel.view.select(48000, 96000)
+        selection = panel.view.selection
+        target = tmp_path / "reference.wav"
+        monkeypatch.setattr(
+            QFileDialog, "getSaveFileName", lambda *a, **k: (str(target), "")
+        )
+        panel.save_reference_action.trigger()
+        assert panel.finish_saving()
+        assert panel.view.selection == selection
+        with open_sound(target) as copy:
+            assert copy.samplerate == 48000
+            np.testing.assert_array_equal(copy.read_frames(), panel.sound.read_frames())
+        assert panel.open(wav)
+        assert not window.properties.isVisible()
+        assert not window.markers.isVisible() and not window.markers.isChecked()
+        assert not panel.save_reference_action.isVisible()
+    finally:
+        window.close()
+
+
+def test_explorer_opens_reference_in_own_browser(app):
+    from soundexplorer.browser import _open_windows
+
+    explorer = ExplorerWindow()
+    existing = _open_windows.copy()
+    try:
+        explorer.open_reference_action.trigger()
+        [window] = _open_windows - existing
+        assert window.panel.sound.nframes == 480000
+        assert explorer.browser.sound is None
+    finally:
+        for window in _open_windows - existing:
+            window.close()
+        explorer.close()
+
+
+@pytest.mark.parametrize(
+    "rate,length,padding,bin_index",
+    [
+        (48000, 480, 1, 10),
+        (48000, 480, 1, 60),
+        (48000, 480, 1, 180),
+        (44100, 441, 1, 180),
+        (44100, 441, 2, 360),
+    ],
+)
+def test_rendered_tone_centres(app, rate, length, padding, bin_index):
+    # Inspect the final Qt image, including interpolation and the zoom transform.
+    # Inspecting only the array of bins would miss a half-pixel translation.
+    hz = bin_index * rate / (length * padding)
+    samples = np.cos(2 * np.pi * hz * np.arange(rate) / rate)
+    window = BrowserWindow(ArraySound(samples, samplerate=rate))
+    try:
+        window.show()
+        app.processEvents()
+        panel, view = window.panel, window.panel.view
+        panel.colormap.setCurrentIndex(panel.colormap.findData("grey"))
+        panel.padding.setCurrentIndex(panel.padding.findData(padding))
+        view.set_band(hz - 400, hz + 400)
+        assert view.finish()
+        assert view.overview_request.nfft == length
+        image = view.grab().toImage()
+        plot = view._plot_rect()
+        scale = image.devicePixelRatio()
+        ys = np.arange(
+            int((plot.top() + 10) * scale), int((plot.bottom() - 10) * scale)
+        )
+        intensity = np.array(
+            [image.pixelColor(int(plot.center().x() * scale), int(y)).red() for y in ys]
+        )
+        assert np.ptp(intensity) > 100
+        peak = (ys[intensity == intensity.min()].mean() + 0.5) / scale
+        assert abs(peak - plot.center().y()) <= 2
+        # Probe both sides of the peak bin, including odd FFTs.
+        frame = view.scan.status().hop_frames * 10 + length % 2 / 2
+        for offset in (-0.35, 0.35):
+            probe = hz + offset * rate / (length * padding)
+            assert view.level_at(frame, probe, 0) == pytest.approx(0, abs=1e-4)
+        assert view.level_at(frame, rate / 2, 0) is not None
+    finally:
+        window.close()

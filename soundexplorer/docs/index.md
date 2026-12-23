@@ -17,6 +17,7 @@ You can use your own files. No programming is needed.
 | Find a recording by date or duration | [Browse a folder](explorer.md) and [inspect the file information](inspector.md) |
 | Hear a call or slow down ultrasound | [Listen and zoom](browser.md) or [choose a channel](channels.md) |
 | Check a time, frequency or level | [Select and measure a sound](selection.md) |
+| Try the browser without a recording | [Check the reference sound](reference-sound.md) |
 | Correct a recorder clock or name microphones | [Describe the recording in a sidecar](editor.md) |
 | Return to a call later | [Mark an interval or a point](annotations.md) |
 | Share a sound or send labels to Raven | [Save an excerpt](export.md) or [export a selection table](annotations.md#exporting-intervals) |
@@ -39,6 +40,7 @@ For developers, see [opening a recording from Python](python.md),
 
 installing
 first-recording
+reference-sound
 files
 ```
 
