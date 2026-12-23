@@ -8,7 +8,15 @@ import pytest
 
 @pytest.mark.parametrize(
     "page",
-    ["index", "analysis", "annotations", "detection", "representations", "features"],
+    [
+        "index",
+        "analysis",
+        "annotations",
+        "detection",
+        "representations",
+        "features",
+        "pulses",
+    ],
 )
 def test_tutorial(page: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)

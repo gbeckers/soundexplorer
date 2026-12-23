@@ -13,11 +13,15 @@ from sound import Sound
 
 from ._episode import Episode
 from .representations import (
+    AmplitudeEnvelope,
     Contour,
+    Pulses,
     Spectrogram,
     SpectrogramGrid,
     SpectrogramSettings,
     Spectrum,
+    amplitude_envelope,
+    detect_pulses,
 )
 from .representations.contour import _band, _peaks
 from .representations.spectrogram import _transform
@@ -120,6 +124,45 @@ class Analysis:
         return self._cached(_spectrogram, grid)
 
     @property
+    def amplitude_envelope(self) -> AmplitudeEnvelope:
+        """The target's full-band pulse envelope without margins."""
+        return self.get_amplitude_envelope()
+
+    def get_amplitude_envelope(
+        self,
+        *,
+        window_ms: float = 15,
+        hop_ms: float = 1,
+        band: tuple[float, float] | None = None,
+        use_margins: bool = False,
+    ) -> AmplitudeEnvelope:
+        """Compute a band envelope, optionally extending into available margins."""
+        if not isinstance(use_margins, bool):
+            raise TypeError("use_margins must be a boolean")
+        return self._cached(_envelope, (window_ms, hop_ms, band, use_margins))
+
+    @property
+    def pulses(self) -> Pulses:
+        """Pulses in the default target envelope without margins."""
+        return self.get_pulses()
+
+    def get_pulses(
+        self,
+        *,
+        window_ms: float = 15,
+        hop_ms: float = 1,
+        band: tuple[float, float] | None = None,
+        use_margins: bool = False,
+        min_interval_ms: float = 40,
+        prominence: float = 0.3,
+    ) -> Pulses:
+        """Detect pulses, reusing the envelope when only peak criteria change."""
+        envelope = self.get_amplitude_envelope(
+            window_ms=window_ms, hop_ms=hop_ms, band=band, use_margins=use_margins
+        )
+        return self._cached(_pulses, (envelope, min_interval_ms, prominence))
+
+    @property
     def spectrum(self) -> Spectrum:
         """Time average of the default target PSD."""
         return self._cached(_spectrum, self.spectrogram)
@@ -135,6 +178,29 @@ class Analysis:
         """Find peaks within inclusive frequency bounds in Hz using the default PSD."""
         spg = self.spectrogram
         return self._cached(_peak_frequency, _band(spg, low, high))
+
+
+def _envelope(
+    analysis: Analysis,
+    inputs: tuple[float, float, tuple[float, float] | None, bool],
+) -> AmplitudeEnvelope:
+    window, hop, band, margins = inputs
+    episode = analysis.episode
+    return amplitude_envelope(
+        analysis.waveform_with_margins if margins else analysis.waveform,
+        episode.samplerate,
+        window_ms=window,
+        hop_ms=hop,
+        band=band,
+        target=(episode.start, episode.stop) if margins else None,
+    )
+
+
+def _pulses(
+    analysis: Analysis, inputs: tuple[AmplitudeEnvelope, float, float]
+) -> Pulses:
+    envelope, interval, prominence = inputs
+    return detect_pulses(envelope, min_interval_ms=interval, prominence=prominence)
 
 
 def _spectrogram(analysis: Analysis, grid: SpectrogramGrid) -> Spectrogram:

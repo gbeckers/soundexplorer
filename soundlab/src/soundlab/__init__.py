@@ -2,7 +2,7 @@
 
 Select an interval of a ``sound.Sound`` with :class:`Episode`. Use
 :class:`Analysis` to compute and reuse waveforms, spectrograms, mean
-spectra and peak frequency contours. The functions in
+spectra, peak frequency contours, amplitude envelopes and pulses. The functions in
 :mod:`soundlab.representations` and :mod:`soundlab.features` also
 work directly with arrays.
 
@@ -40,7 +40,9 @@ from ._edges import (
 from ._episode import Episode, EpisodeOrigin
 from ._snapsettings import SnapSettings
 from .representations import (
+    AmplitudeEnvelope,
     Contour,
+    Pulses,
     Spectrogram,
     SpectrogramGrid,
     SpectrogramSettings,
@@ -48,6 +50,7 @@ from .representations import (
 )
 
 __all__ = [
+    "AmplitudeEnvelope",
     "Analysis",
     "AnalysisSettings",
     "Background",
@@ -57,6 +60,7 @@ __all__ = [
     "Edges",
     "Episode",
     "EpisodeOrigin",
+    "Pulses",
     "SnapSettings",
     "Spectrogram",
     "SpectrogramGrid",

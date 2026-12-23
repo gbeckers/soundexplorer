@@ -1,6 +1,8 @@
 """Analytical representations of finite acoustic events."""
 
 from .contour import Contour, peak_frequency
+from .envelope import AmplitudeEnvelope, amplitude_envelope
+from .pulses import Pulses, detect_pulses
 from .spectrogram import (
     Spectrogram,
     SpectrogramGrid,
@@ -11,11 +13,15 @@ from .spectrogram import (
 from .spectrum import Spectrum
 
 __all__ = [
+    "AmplitudeEnvelope",
     "Contour",
+    "Pulses",
     "Spectrogram",
     "SpectrogramGrid",
     "SpectrogramSettings",
     "Spectrum",
+    "amplitude_envelope",
+    "detect_pulses",
     "peak_frequency",
     "spectrogram",
     "spectrogram_from_frames",

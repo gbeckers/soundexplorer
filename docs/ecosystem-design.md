@@ -276,6 +276,11 @@ current values in that copy. The two PSD arrays can be compared directly
 once their inputs match. Notelab also supports other transform settings,
 including magnitude scaling for overviews.
 
+Soundlab computes [amplitude envelopes and pulses](../soundlab/docs/pulses.md)
+and summarizes pulse intervals. Notelab chooses whether to supply recorded
+margins. With margins enabled, neighbouring audio contributes to overlapping
+windows, but only peaks centred within the note count.
+
 See [Soundlab features](../soundlab/docs/features.md) and
 [adding measurements to Notelab](https://github.com/gbeckers/notelab/blob/main/docs/extending.md).
 

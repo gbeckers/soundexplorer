@@ -62,6 +62,26 @@ See [Analytical spectrograms and peak frequencies](representations.md).
    :members:
 ```
 
+## Amplitude envelopes and pulses
+
+See [Detecting pulses](pulses.md) for an example.
+
+```{eval-rst}
+.. autoclass:: soundlab.AmplitudeEnvelope
+   :members:
+
+.. autofunction:: soundlab.representations.amplitude_envelope
+
+.. autoclass:: soundlab.Pulses
+   :members:
+
+.. autofunction:: soundlab.representations.detect_pulses
+
+.. autoclass:: soundlab.features.PulseStatistics
+
+.. autofunction:: soundlab.features.pulse_statistics
+```
+
 ## Numerical features
 
 See [Measuring spectra and contours](features.md) for definitions and examples.

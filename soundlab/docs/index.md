@@ -39,6 +39,7 @@ of a louder sound](analysis.md) to see how the search band affects the result.
   and keep each measurement linked to its annotation.
 - **I have a rough selection.** [Find one event or split a sequence](detection.md)
   and [inspect the method](segmentation.md).
+- **My call contains repeated bursts.** [Inspect the amplitude envelope and measure pulses](pulses.md).
 - **I have NumPy arrays.** Compute [spectrograms and peak contours](representations.md)
   or [summarize spectra, distributions and contours](features.md) directly.
 - **I want to work visually.** [Review songs and label syllables](lab.md)
@@ -66,6 +67,7 @@ annotations
 
 episodes
 representations
+pulses
 features
 ```
 

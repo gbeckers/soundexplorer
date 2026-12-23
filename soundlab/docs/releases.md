@@ -4,6 +4,9 @@ See [Installing](installing.md) for setup instructions.
 
 ## Unreleased
 
+- Inspect [amplitude envelopes and pulses](pulses.md) in Python. The new
+  `pulses` extra includes SciPy. Recorded margins are optional.
+
 - The [annotation controls](lab.md) can fold in Sound Explorer versions
   that support collapsible settings. Assisted review opens them automatically.
 

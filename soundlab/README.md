@@ -61,6 +61,12 @@ for the target's time-frequency distribution, mean spectrum and peak
 contour. The [analytical spectrogram guide](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/representations.md)
 also shows how to use the standalone functions with NumPy arrays.
 
+## Amplitude envelopes and pulses
+
+Install the development checkout with `python -m pip install "./soundlab[pulses]"`
+from the repository root. Inspect `analysis.amplitude_envelope` and
+`analysis.pulses.times`, or [use neighbouring audio to resolve edge pulses](docs/pulses.md).
+
 ## Numerical features
 
 Use [`soundlab.features`](https://github.com/gbeckers/soundexplorer/blob/main/soundlab/docs/features.md) to measure spectral entropy
