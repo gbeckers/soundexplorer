@@ -5,6 +5,10 @@ PySide6 application. It contains the spectrogram, oscillogram, channel and
 playback controls, settings, and selection measurements. The host chooses
 the recording and supplies any project-specific controls.
 
+For examples of how Soundlab and Notelab use the panel, see
+[Browsing long recordings](https://github.com/gbeckers/soundexplorer/blob/main/docs/ecosystem-design.md#browsing-long-recordings)
+in the ecosystem design guide.
+
 ## A small application
 
 With Sound Explorer installed, run this example from the repository root.

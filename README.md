@@ -162,6 +162,9 @@ to inspect and label recordings. From the same annotation document you can
 
 ## Contributing and feedback
 
+The [ecosystem design guide](docs/ecosystem-design.md) explains how the
+four packages work together and where to add a feature.
+
 Reports of files that do not open, of things that are unclear, and of what you
 miss are welcome in the [issue tracker](https://github.com/gbeckers/soundexplorer/issues).
 

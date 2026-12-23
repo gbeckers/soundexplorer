@@ -1,5 +1,8 @@
 # Soundlab Python API
 
+The [ecosystem design guide](https://github.com/gbeckers/soundexplorer/blob/main/docs/ecosystem-design.md#scientific-representations-and-algorithms)
+explains how Soundlab's representations relate to those in sound and Notelab.
+
 ## Analysis episodes
 
 See [Analysis episodes](episodes.md) for examples of extraction, margins and
