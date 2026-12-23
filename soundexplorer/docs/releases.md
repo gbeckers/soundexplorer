@@ -2,6 +2,15 @@
 
 See [Installing](installing.md) for setup instructions.
 
+## Unreleased
+
+- The [spectrogram window](settings.md#spectrogram) now follows the
+  requested duration across recordings. Choose a preset or enter a
+  duration in milliseconds. Previous frame counts have no stored sample
+  rate, so the first session after upgrading starts at 10 ms.
+- Embedded browsers can use [`panel.set_window_ms()`](embedding.md#spectrogram-window).
+  Overview requests still specify the window in frames.
+
 ## Sound Explorer 0.1.0
 
 This first release provides four desktop programs for working with long

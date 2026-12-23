@@ -1,6 +1,7 @@
 """The browser window, driven without a display."""
 
 import dataclasses
+import math
 import os
 import time
 from unittest.mock import patch
@@ -25,7 +26,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
-from sound import open_sound
+from sound import ArraySound, open_sound
 from soundexplorer._navigation import _MIN_SPAN
 from soundexplorer._view import _clock, _duration, _round_duration
 from soundexplorer.browser import (
@@ -83,11 +84,11 @@ def test_shows_a_file_from_beginning_to_end(window):
     assert view.scan.status().done and not view.scan.status().sampled
     picture = view._picture
     assert picture.image.width() == view.overview_request.width == view.width() - 62
-    assert picture.image.height() == 513
+    assert picture.image.height() == 241
     assert brightest_row(view) == pytest.approx(3000 / 24000, abs=0.01)
     assert picture.amplitude == pytest.approx(0.49, abs=0.01)
     quality = (
-        "Complete overview · hop 256 frames"
+        "Complete overview · hop 120 frames"
         if view.scan.status().hop_frames
         else "Full scan"
     )
@@ -105,9 +106,9 @@ def test_channel_and_window_change_the_picture(window):
     assert panel.channel.text() == "ch1"
     assert view.finish()
     assert brightest_row(view) == pytest.approx(0.5, abs=0.01)
-    panel.nfft.setCurrentIndex(0)
+    panel.window_duration.setCurrentIndex(panel.window_duration.findText("6"))
     assert view.finish()
-    assert view._picture.image.height() == 129
+    assert view._picture.image.height() == 145
     panel.statistic.setCurrentIndex(1)
     assert view.settings.statistic == "max"
     assert brightest_row(view) == pytest.approx(0.5, abs=0.01)
@@ -138,9 +139,9 @@ def test_settings_last_between_sessions(app, wav, tmp_path):
 
     first = BrowserWindow(wav)
     first.panel.restore(store())
-    assert first.panel.view.settings == ViewSettings()
+    assert first.panel.view.settings == ViewSettings(nfft=480)
     assert not first.panel.settings_action.isChecked()
-    first.panel.nfft.setCurrentIndex(0)
+    first.panel.set_window_ms(6.25)
     first.panel.statistic.setCurrentIndex(1)
     first.panel.db_range.setValue(45)
     first.panel.settings_action.trigger()
@@ -151,23 +152,83 @@ def test_settings_last_between_sessions(app, wav, tmp_path):
     second.show()
     app.processEvents()
     assert second.panel.view.settings == ViewSettings(
-        nfft=256, statistic="max", db_range=45
+        nfft=300, statistic="max", db_range=45
     )
-    assert second.panel.nfft.currentData() == 256
+    assert second.panel.window_ms == 6.25
     assert second.panel.settings_panel.isVisible()
     assert second.panel.view.finish()
-    assert second.panel.view._picture.image.height() == 129
+    assert second.panel.view._picture.image.height() == 151
     second.close()
 
 
 def test_settings_that_make_no_sense_are_not_taken(app, tmp_path):
     store = QSettings(str(tmp_path / "browser.ini"), QSettings.Format.IniFormat)
-    store.setValue("nfft", 1000)
+    store.setValue("nfft", 2048)
+    store.setValue("window_ms", float("nan"))
     store.setValue("statistic", "median")
     store.setValue("db_range", 100000)
     window = BrowserWindow()
     window.panel.restore(store)
     assert window.panel.view.settings == ViewSettings(db_range=140)
+    assert window.panel.window_ms == 10
+
+
+def test_window_follows_effective_rate_and_keeps_duration(app, wav, tmp_path):
+    from sound import write_sidecar
+
+    panel = BrowserPanel()
+    store = QSettings(str(tmp_path / "duration.ini"), QSettings.Format.IniFormat)
+    store.setValue("nfft", 4096)
+    panel.restore(store)
+    try:
+        assert panel.window_ms == 10
+        panel.set_window_ms(12)
+        assert panel.open(wav)
+        assert panel.view.overview_request.nfft == 576
+        sidecar = write_sidecar(wav, samplerate=47900.5)
+        assert panel.open(sidecar)
+        assert panel.view.overview_request.nfft == 575
+        assert panel.window_frames.text() == "575 frames"
+        panel.show_sound(ArraySound(np.zeros((4000, 1)), samplerate=44100))
+        assert panel.view.overview_request.nfft == 529
+        assert panel.window_ms == store.value("window_ms", type=float) == 12
+    finally:
+        panel.release()
+
+
+def test_window_edit_and_presets(window):
+    panel = window.panel
+    panel.settings_action.setChecked(True)
+    box = panel.window_duration
+    editor = box.lineEdit()
+    for text, expected in [("5.125", 5.125), ("0", 5.125), ("bad", 5.125), ("1", 1)]:
+        editor.selectAll()
+        QTest.keyClicks(editor, text)
+        QTest.keyClick(editor, Qt.Key.Key_Return)
+        assert panel.window_ms == expected
+        assert float(box.currentText()) == expected
+        assert panel.view.settings.nfft == round(expected * 48)
+    box.setCurrentIndex(box.findText("10"))
+    assert panel.window_ms == 10
+    for invalid in [0, -1, math.inf, math.nan]:
+        with pytest.raises(ValueError):
+            panel.set_window_ms(invalid)
+    assert panel.window_ms == 10
+
+
+def test_window_limits_and_rounding(app):
+    panel = BrowserPanel()
+    try:
+        panel.show_sound(ArraySound(np.zeros((100, 1)), samplerate=1000))
+        for duration, frames in [(0.5, 4), (4.5, 4), (5.5, 6), (10000, 8192)]:
+            panel.set_window_ms(duration)
+            assert panel.view.settings.nfft == frames
+            assert panel.window_ms == duration
+            assert ("Limited" in panel.window_frames.text()) == (
+                round(duration) != frames
+            )
+    finally:
+        panel.release()
 
 
 def test_zero_padding_gives_more_bins(window):
@@ -175,7 +236,7 @@ def test_zero_padding_gives_more_bins(window):
     panel.padding.setCurrentIndex(2)
     assert view.settings.padding == 4
     assert view.finish()
-    assert view._picture.image.height() == 2049
+    assert view._picture.image.height() == 961
     assert brightest_row(view) == pytest.approx(3000 / 24000, abs=0.005)
 
 
@@ -2212,7 +2273,7 @@ def test_gap_and_intentional_silence_have_different_displays(app, make_wav, kind
                     picture.pixels[:, picture.available]
                     == _COLORMAPS[view.settings.colormap].colors[0]
                 )
-                assert view.level_at(71936, 3000, 0) == pytest.approx(-200)
+                assert view.level_at(72000, 3000, 0) == pytest.approx(-200)
         finally:
             panel.release()
 
@@ -2333,14 +2394,14 @@ def test_overview_switch_and_restore(app, wav, tmp_path):
         assert view.finish()
         assert view.settings.overview == "complete"
         assert view.selection == selection
-        assert view.scan.status().hop_frames == 256
-        assert view.scan.result().count.sum() == 375
+        assert view.scan.status().hop_frames == 120
+        assert view.scan.result().count.sum() == 800
         job = view.scan
         panel.statistic.setCurrentText("Maximum")
         assert view.scan is job
-        panel.nfft.setCurrentIndex(0)
+        panel.window_duration.setCurrentIndex(panel.window_duration.findText("6"))
         assert view.finish()
-        assert view.scan.status().hop_frames == 64
+        assert view.scan.status().hop_frames == 72
     finally:
         panel.release()
 
@@ -2350,12 +2411,12 @@ def test_overview_switch_and_restore(app, wav, tmp_path):
         assert restored.overview.currentText() == "Complete"
         assert restored.open(wav)
         assert restored.view.finish()
-        assert restored.view.scan.status().hop_frames == 64
+        assert restored.view.scan.status().hop_frames == 72
         previous = restored.view.scan
         restored.overview.setCurrentText("Progressive")
         assert restored.view.finish()
         assert restored.view.scan is not previous
-        assert restored.view.scan.status().hop_frames == 64
+        assert restored.view.scan.status().hop_frames == 72
         assert store.value("overview") == "progressive"
     finally:
         restored.release()
@@ -2384,6 +2445,8 @@ def test_complete_draws_cells_only_within_the_same_extent(app, make_wav):
     with SegmentedSound([a, b], [0, 80]) as src:
         panel = BrowserPanel()
         try:
+            # At a 240-frame hop the nearest centre to 100 is across the gap.
+            panel.set_window_ms(20)
             panel.overview.setCurrentText("Complete")
             panel.show_sound(src)
             view = panel.view
@@ -2528,13 +2591,13 @@ def test_progressive_status_tracks_sampling_as_view_changes(app):
             view = panel.view
             assert view.finish()
             assert (
-                "Sampled scan · up to 32 windows per pixel · grid hop 256 frames"
+                "Sampled scan · up to 32 windows per pixel · grid hop 120 frames"
                 in view.describe()
             )
             assert "Complete overview" not in view.describe()
             view.set_view(0, 48000)
             assert view.finish()
-            assert "Complete overview · hop 256 frames" in view.describe()
+            assert "Complete overview · hop 120 frames" in view.describe()
             assert panel.overview.currentText() == "Progressive"
         finally:
             panel.release()

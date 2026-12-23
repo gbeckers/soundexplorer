@@ -67,6 +67,31 @@ class _TickMenu(QMenu):
             super().mouseReleaseEvent(event)
 
 
+_DEFAULT_WINDOW_MS = 10.0
+_WINDOW_PRESETS_MS = (
+    0.5,
+    0.75,
+    1,
+    1.5,
+    2,
+    3,
+    4,
+    6,
+    8,
+    10,
+    12,
+    16,
+    24,
+    32,
+    48,
+    64,
+    96,
+    128,
+)
+# The display buffers grow with bins × columns × channels, before colouring.
+_MAX_WINDOW_FRAMES = 8192
+
+
 class BrowserPanel(QStackedWidget):
     """One recording to look at, with what to do with it in a bar above it.
 
@@ -965,13 +990,18 @@ class BrowserPanel(QStackedWidget):
             "Progressive samples long views for fast browsing. Complete reads "
             "every sample and every fixed-grid spectrum. This can take time."
         )
-        self.nfft = QComboBox()
-        for n in (256, 512, 1024, 2048, 4096):
-            self.nfft.addItem(str(n), n)
-        self.nfft.setToolTip(
-            "Samples in each window that a spectrum is taken of: more shows "
-            "frequency more finely and time less so."
+        self.window_duration = QComboBox()
+        self.window_duration.setEditable(True)
+        self.window_duration.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        # Inline completion would change a typed duration to a longer preset.
+        self.window_duration.setCompleter(None)  # type: ignore[arg-type]
+        self.window_duration.addItems([str(ms) for ms in _WINDOW_PRESETS_MS])
+        self.window_duration.setToolTip(
+            "Choose or type a duration in milliseconds. Shorter windows show "
+            "rapid changes more clearly. Longer windows distinguish nearby "
+            "frequencies better. The browser rounds to the nearest frame."
         )
+        self.window_frames = QLabel()
         self.padding = QComboBox()
         self.padding.addItem("None", 1)
         for times in (2, 4):
@@ -1118,6 +1148,7 @@ class BrowserPanel(QStackedWidget):
             # ``annotations`` is what the panel holds of the recording.
             name: getattr(self, "annotations_shown" if name == "annotations" else name)
             for name in vars(ViewSettings())
+            if name != "nfft"
         }
         inside = QWidget()
         boxes = QVBoxLayout(inside)
@@ -1126,7 +1157,8 @@ class BrowserPanel(QStackedWidget):
                 "Spectrogram",
                 (
                     ("Overview", self.overview),
-                    ("Window", self.nfft),
+                    ("Window (ms)", self.window_duration),
+                    ("", self.window_frames),
                     ("Zero padding", self.padding),
                     ("Show", self.statistic),
                 ),
@@ -1183,7 +1215,11 @@ class BrowserPanel(QStackedWidget):
         # A host-supplied overview must leave the standalone preference intact.
         if self._host_overview:
             del self._widgets["overview"]
-        self._show(self.view.settings)
+        self._show(self.view.settings, _DEFAULT_WINDOW_MS)
+        self.window_duration.currentIndexChanged.connect(self._commit_window)
+        editor = self.window_duration.lineEdit()
+        assert editor is not None
+        editor.editingFinished.connect(self._commit_window)
         for widget in self._widgets.values():
             if isinstance(widget, QComboBox):
                 widget.currentIndexChanged.connect(self._settings_edited)
@@ -1200,8 +1236,54 @@ class BrowserPanel(QStackedWidget):
         panel.setMinimumWidth(width)
         return panel
 
-    def _show(self, settings: ViewSettings) -> None:
+    @property
+    def window_ms(self) -> float:
+        """Requested spectrogram window in milliseconds, independent of sample rate."""
+        return self._window_ms
+
+    def set_window_ms(self, milliseconds: float) -> None:
+        """Set a positive duration. The resolved length is in view.settings.nfft."""
+        if not math.isfinite(milliseconds) or milliseconds <= 0:
+            raise ValueError("window duration must be finite and positive")
+        changed = milliseconds != self._window_ms
+        self._show_window(float(milliseconds))
+        if changed:
+            self._settings_edited()
+
+    def _show_window(self, milliseconds: float) -> None:
+        self._window_ms = milliseconds
+        text = str(milliseconds).removesuffix(".0")
+        with QSignalBlocker(self.window_duration):
+            self.window_duration.setCurrentIndex(self.window_duration.findText(text))
+            self.window_duration.setEditText(text)
+
+    def _commit_window(self) -> None:
+        try:
+            duration = float(self.window_duration.currentText())
+        except ValueError:
+            duration = self._window_ms
+        if not math.isfinite(duration) or duration <= 0:
+            duration = self._window_ms
+        self.set_window_ms(duration)
+
+    def _resolve_window(self) -> int:
+        """Keep the request across recordings, even when a display limit applies."""
+        if self.sound is None:
+            self.window_frames.clear()
+            return ViewSettings().nfft
+        rate = self.sound.samplerate
+        raw = self._window_ms * rate / 1000
+        requested = round(raw) if math.isfinite(raw) else _MAX_WINDOW_FRAMES + 1
+        frames = max(4, min(requested, _MAX_WINDOW_FRAMES))
+        label = f"{frames} frames"
+        if frames != requested:
+            label += f"\nLimited to {frames * 1000 / rate:.4g} ms"
+        self.window_frames.setText(label)
+        return frames
+
+    def _show(self, settings: ViewSettings, window_ms: float) -> None:
         """Put ``settings`` in the widgets; what a widget cannot show it keeps."""
+        self._show_window(window_ms)
         for name, widget in self._widgets.items():
             value = getattr(settings, name)
             with QSignalBlocker(widget):
@@ -1229,7 +1311,7 @@ class BrowserPanel(QStackedWidget):
                 found[name] = widget.value()
             else:
                 found[name] = widget.isChecked()
-        settings = ViewSettings(**found)
+        settings = ViewSettings(nfft=self._resolve_window(), **found)
         self._show_level_rows(settings)
         self.view.apply(settings)
         self.settings_changed.emit()
@@ -1241,6 +1323,7 @@ class BrowserPanel(QStackedWidget):
             if band != feed.band:
                 feed.band = band
         if self._store is not None:
+            self._store.setValue("window_ms", self._window_ms)
             for name, value in found.items():
                 self._store.setValue(name, value)
 
@@ -1290,8 +1373,15 @@ class BrowserPanel(QStackedWidget):
             except (TypeError, ValueError):  # not written by us
                 return default
 
+        # A previous frame preference has no corresponding recording rate.
+        window_ms = stored("window_ms", _DEFAULT_WINDOW_MS)
+        if not math.isfinite(window_ms) or window_ms <= 0:
+            window_ms = _DEFAULT_WINDOW_MS
         defaults = vars(ViewSettings())
-        self._show(ViewSettings(**{n: stored(n, d) for n, d in defaults.items()}))
+        self._show(
+            ViewSettings(**{n: stored(n, defaults[n]) for n in self._widgets}),
+            window_ms,
+        )
         self._settings_width = max(
             int(stored("panel/width", self._settings_width)),
             self.settings_panel.minimumWidth(),
@@ -1399,6 +1489,10 @@ class BrowserPanel(QStackedWidget):
 
     def _show_sound(self, sound: Sound) -> None:
         self.sound = sound
+        # Resolve before the first overview request, including for embedded hosts.
+        self.view.apply(
+            dataclasses.replace(self.view.settings, nfft=self._resolve_window())
+        )
         self._show_level_rows()
         self.view.set_sound(sound)
         self._load_annotations()

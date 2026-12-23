@@ -105,7 +105,8 @@ class ViewSettings:
 
     Everything the user can set that is not a matter of which sound, channel
     or stretch of time is looked at; :class:`BrowserPanel` keeps these between
-    sessions under the names of the fields. A :class:`SpectrogramView` makes
+    sessions under the names of the fields, except for the window length,
+    which it stores in milliseconds. A :class:`SpectrogramView` makes
     its picture by them; those that begin with ``play`` are for the panel.
     """
 

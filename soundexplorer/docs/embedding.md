@@ -52,6 +52,17 @@ Listen to `panel.changed` for a new recording or message. Check
 their own reader through `panel.source.open()` must retain that Source
 and call **the same source's** `close(reader)` when done.
 
+## Spectrogram window
+
+Call `panel.set_window_ms(12.5)` before or after opening a recording.
+`panel.window_ms` is the requested duration in milliseconds. Once a
+recording is open, `panel.view.settings.nfft` is the resolved number of
+frames. The panel recalculates it when the effective sample rate changes.
+See [display settings](settings.md#spectrogram) for rounding and limits.
+
+An overview provider still receives `request.nfft` in frames. Check that
+length, the padding and the rest of the grid before reusing a cache.
+
 ## Navigation and interaction
 
 Let `view = panel.view`. Time coordinates are frames counted from zero,

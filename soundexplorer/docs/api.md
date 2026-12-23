@@ -18,7 +18,7 @@ See [Embedding the sound browser](embedding.md) for a runnable example.
 
 ```{eval-rst}
 .. autoclass:: soundexplorer.browser.BrowserPanel
-   :members: open, show_sound, reload, release, show_message, show_channels, toggle_play, save_selection, finish_saving, export_raven, external_annotations, set_external_annotations, highlight_annotation, select_annotation, store_annotations, add_below_view, add_settings, add_status
+   :members: open, show_sound, reload, release, show_message, show_channels, window_ms, set_window_ms, toggle_play, save_selection, finish_saving, export_raven, external_annotations, set_external_annotations, highlight_annotation, select_annotation, store_annotations, add_below_view, add_settings, add_status
 
 .. autoclass:: soundexplorer.browser.SpectrogramView
    :members: set_view, set_band, select, zoom_to_selection, listen, played, frame_at, annotation_at, set_highlighted

@@ -11,13 +11,26 @@ are kept between sessions. Each has a tooltip.
   browsing. Try **Complete** with **Maximum** to look for brief sounds.
   Large views can take time to rescan after panning or zooming. Changing
   this setting leaves selection measurements and playback unchanged.
-- **Window**: samples in each window that a spectrum is taken of (256 to
-  4096). More shows frequency more finely and time less finely.
+- **Window (ms)** sets the duration used for each spectrum. Choose a preset
+  or type a positive number, such as `7.5`, and press Enter or leave the
+  field. Shorter windows show rapid changes more clearly. Longer windows
+  help distinguish nearby frequencies.
 - **Zero padding**: draws the spectrum more smoothly along frequency. It does
   not tell frequencies apart any better and takes more work.
 - **Show**: what a pixel shows of the windows read for it. **Mean** shows the
   background; **Maximum** brings out short sounds, which is useful when zoomed
   far out.
+
+The default is **10 ms**. At 44.1 kHz this gives 441 frames, as shown
+above. Open a 96 kHz recording and the same setting gives 960 frames.
+The browser uses the effective sample rate, including any sidecar
+correction, and rounds to the nearest whole frame (ties to even).
+
+The number below the control is the window actually used, before zero
+padding. The browser limits it to 4–8192 frames and shows the resulting
+duration if a limit applies. It keeps your requested duration for the
+next recording. Changing the window also affects the spectral measurements
+of a [selection](selection.md).
 
 ## Colours
 
