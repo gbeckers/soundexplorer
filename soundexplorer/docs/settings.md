@@ -60,11 +60,11 @@ of a [selection](selection.md).
   [Times and frequencies at the selection](selection.md#times-and-frequencies-at-the-selection).
 - **Selection details**: see [Details of the selection](selection.md#details-of-the-selection).
 - **Annotations**: see [Annotations](annotations.md).
-- **Pointer guides**: two lines that cross where the pointer is in the
-  spectrogram, with the frequency and the level there written beside it, for
-  example `3.42 kHz · -41.7 dB`. With several channels shown, the line of the
-  time goes through all of them and the level is that of the channel you
-  point in.
+- **Pointer guides**: the vertical line follows time through every
+  oscillogram and spectrogram. When you [inspect individual samples](browser.md#inspecting-individual-samples)
+  over a waveform, it snaps to the nearest visible sample. Over a
+  spectrogram the lines cross at the pointer and show the frequency and
+  level in that channel, for example `3.42 kHz · -41.7 dB`.
 
 ![Guides at the pointer](images/browser-guides.png)
 

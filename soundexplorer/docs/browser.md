@@ -115,10 +115,17 @@ Both overview modes show the same samples, even when the view contains
 no spectral centre.
 
 Move the pointer over the oscillogram to inspect the nearest visible
-sample in that channel. The status line shows its time, zero-based frame
-number and signed amplitude relative to full scale (FS). Time is rounded
-to microseconds at close zoom. Use the frame number for an exact position.
-In a recording gap the status line shows **gap**.
+sample in that channel. When the dots are visible, the selected sample
+stands out in orange. Enable **Settings ▸ Pointer guides** to follow its
+time through every channel. In a recording gap the readout says **gap**
+and the guide stays at the pointer.
+
+The first status line gives the sample time, zero-based frame number and
+signed amplitude relative to full scale (FS). Time is rounded to microseconds.
+Use the frame number for an exact position. The second line gives the
+duration of the entire view. For example, at maximum zoom an 840-pixel
+plot covers 42 frames, or 0.875 ms at 48 kHz. The first sample of the
+[reference sound](reference-sound.md#sample-times-in-praat) is at 0 s.
 
 If the channel has a calibration scale and unit, the status line also
 shows the amplitude in that unit. For example, a sample of 0.25 FS with

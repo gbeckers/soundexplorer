@@ -4,6 +4,10 @@ See [Installing](installing.md) for setup instructions.
 
 ## Unreleased
 
+- [Inspect individual samples](browser.md#inspecting-individual-samples)
+  with a highlighted dot and a time guide across waveforms and spectrograms.
+  At close zoom the browser displays sample time and view duration on
+  separate lines. Frame zero stays at the left boundary with its full dot visible.
 - **File ▸ Open reference sound** generates a [stereo example](reference-sound.md)
   with known times, frequencies and amplitudes. Show optional markers or
   export the entire example as a WAVE file.

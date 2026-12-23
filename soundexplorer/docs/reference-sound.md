@@ -32,6 +32,12 @@ Reopen the table with **View ▸ Reference sound properties**. The markers
 come from the expected event coordinates. They stay separate from the
 measured values, audio and annotations.
 
+Enable **Settings ▸ Pointer guides** and point at the first of the two
+final clicks. The orange dot marks the sample under inspection. The
+vertical line shows the same instant on both channels.
+
+![The guide at frame 468000 on ch0 crosses ch1 exactly 48 frames before its click](images/reference-samples.png)
+
 ## What the recording contains
 
 The sound lasts exactly 10 seconds at 48,000 frames per second. Both
@@ -92,3 +98,33 @@ level reference. The browser uses a periodic Hann window and a quarter-window
 hop rounded to whole frames. Other choices can change the width, peak bin
 or brightness of a line. An offset that persists across several steady
 bin-centred tones deserves closer inspection.
+
+## Sample times in Praat
+
+For a recording starting at zero, Sound Browser places frame `n` at
+`n / fs` seconds, where `fs` is the effective sample rate in Hz.
+For an ordinary WAVE import, [Praat](https://praat.org/manual/Sound.html)
+normally places the first sample half a sampling period after zero.
+Its sample number `n + 1` then has time `(n + 0.5) / fs`.
+
+```text
+Frame boundaries   0           1           2           3
+                   |-----------|-----------|-----------|
+Sound Browser      ●           ●           ●
+Praat                    ●           ●           ●
+```
+
+At 48 kHz the difference is about **10.417 µs**. Compare the same
+samples in the exported reference sound.
+
+| Browser frame | Praat sample | Browser time (s) | Praat time (s, rounded) |
+|---|---|---|---|
+| 0 | 1 | 0.000000 | 0.000010417 |
+| 24000 | 24001 | 0.500000 | 0.500010417 |
+| 468000 | 468001 | 9.750000 | 9.750010417 |
+| 468048 | 468049 | 9.751000 | 9.751010417 |
+
+Both programs give exactly 1 ms between the last two clicks. The
+half-sample difference concerns the timestamp assigned to each sample.
+Leave the audio and interval boundaries unchanged when comparing these
+sample positions.

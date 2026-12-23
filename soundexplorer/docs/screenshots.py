@@ -134,6 +134,15 @@ def reference_picture() -> None:
     window.open_reference_action.trigger()
     settle(window)
     grab(window, "reference-sound")
+    panel, view = window.panel, window.panel.view
+    window.properties.hide()
+    window.resize(1100, 550)
+    panel.show_channels([0, 1])
+    panel.guides.setChecked(True)
+    view.set_view(467974, 468074)
+    settle(window)
+    point(view, view._x_of(468000), view._wave_rect().center().y())
+    grab(window, "reference-samples")
     window.close()
 
 

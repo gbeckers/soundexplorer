@@ -136,8 +136,8 @@ class ViewSettings:
     selection_info: bool = True
     #: Whether its times and frequencies are written at the selection.
     selection_labels: bool = True
-    #: Whether lines cross where the pointer is, with the frequency and the
-    #: level there written beside it.
+    #: Whether to follow time across waveforms and spectrograms and show
+    #: the frequency and level under the pointer in a spectrogram.
     guides: bool = False
     #: Whether the annotations of the recording are drawn in the spectrogram.
     annotations: bool = True

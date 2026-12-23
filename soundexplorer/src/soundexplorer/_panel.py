@@ -1155,8 +1155,9 @@ class BrowserPanel(QStackedWidget):
         )
         self.guides = QCheckBox("Pointer guides")
         self.guides.setToolTip(
-            "Two lines that cross where the pointer is in the spectrogram, "
-            "with the frequency and the level there beside it.\nThe level is "
+            "Follow time across all waveforms and spectrograms. At close zoom, "
+            "point at a waveform to snap the guide to the nearest sample.\n"
+            "In the spectrogram, show the frequency and level. The level is "
             "that of the pixel under the pointer, in decibels relative to a "
             "sine as large as the recording can hold:\nthe mean or the "
             "highest, as set above, of what was read for that pixel.\n"

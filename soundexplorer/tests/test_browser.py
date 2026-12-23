@@ -93,7 +93,7 @@ def test_shows_a_file_from_beginning_to_end(window):
         else "Full scan"
     )
     assert window.panel.status.text().startswith(
-        f"0:00:02.000 shown · 1.78 ms per pixel · {quality} · finished"
+        f"View duration: 0:00:02.000 · 1.78 ms per pixel · {quality} · finished"
     )
     assert not window.grab().isNull()
 
@@ -1174,7 +1174,7 @@ def test_guides_say_frequency_and_level_at_the_pointer(window, app):
     # Near the right and the top there is still room for what is written.
     move_pointer(view, plot.right() - 2, plot.top() + 2)
     assert plot.contains(view._guides()[3])
-    # Not in the oscillogram, and not when the pointer is gone.
+    # The frequency label only appears over the spectrogram.
     move_pointer(view, x, view._wave_rect().center().y())
     assert view._guides() is None
     move_pointer(view, x, y)
@@ -2508,14 +2508,17 @@ def test_sample_pointer_and_signed_calibration(app, make_wav, mode):
         if mode == "Complete":
             assert not view._picture.available.any()
         move_pointer(view, view._x_of(48.4), view._wave_rect(0).center().y())
-        assert view.pointer == "0:00:00.001000 · frame 48 · 0.25 FS · -0.5 Pa"
+        assert (
+            view.pointer
+            == "Sample: 0.001000 s · Frame: 48 · Amplitude: 0.25 FS · -0.5 Pa"
+        )
         move_pointer(view, view._x_of(48), view._wave_rect(1).center().y())
-        assert view.pointer == "0:00:00.001000 · frame 48 · -0.5 FS"
+        assert view.pointer == "Sample: 0.001000 s · Frame: 48 · Amplitude: -0.5 FS"
         move_pointer(view, view._x_of(48.6), view._wave_rect(0).center().y())
-        assert "0:00:00.001021 · frame 49" in view.pointer
+        assert "Sample: 0.001021 s · Frame: 49" in view.pointer
         view.pan(1)
         assert view.finish()
-        assert "frame 139" in view.pointer
+        assert "Frame: 139" in view.pointer
         assert not view.grab().isNull()
     finally:
         panel.release()
@@ -2545,9 +2548,10 @@ def test_detail_gap_and_markers(app, make_wav):
             assert left.args[0].last().x() == view._x_of(39)
             assert right.args[0].first().x() == view._x_of(60)
             move_pointer(view, view._x_of(39.8), wave.center().y())
-            assert "frame 39" in view.pointer
+            assert "Frame: 39" in view.pointer
             move_pointer(view, view._x_of(59.9), wave.center().y())
             assert view.pointer.endswith(" · gap")
+            assert view._sample_at(view._x_of(59.9), wave.center().y(), 0) == "gap"
             view.resize(300, 400)
             painter.reset_mock()
             view._paint_samples(painter, wave, pic)
@@ -2731,3 +2735,81 @@ def test_rendered_tone_centres(app, rate, length, padding, bin_index):
         assert view.level_at(frame, rate / 2, 0) is not None
     finally:
         window.close()
+
+
+def test_first_sample_and_view_duration(app):
+    panel = BrowserPanel()
+    try:
+        # 840 columns at maximum zoom show 42 frames (0.875 ms at 48 kHz).
+        view = panel.view
+        panel.resize(914, 520)
+        panel.show_sound(ArraySound(np.zeros(48000), samplerate=48000))
+        panel.show()
+        app.processEvents()
+        view.set_view(0, 1)
+        assert view.finish()
+        wave = view._wave_rect()
+        x, y = wave.left(), wave.center().y()
+        assert view._x_of(0) == x
+        before = view.grab().toImage()
+        scale = before.devicePixelRatio()
+        # The unhighlighted first dot extends into the left margin.
+        assert before.pixelColor(
+            round(x * scale) - 1, round(y * scale)
+        ) != before.pixelColor(round(x * scale) - 1, round((y + 8) * scale))
+        move_pointer(view, x + 7, y)
+        assert panel.status.text().startswith(
+            "Sample: 0.000000 s · Frame: 0 · Amplitude: 0 FS\n"
+            "View duration: 0.875 ms · 20 pixels/frame"
+        )
+        after = view.grab().toImage()
+        for dx in (-2, 2):
+            assert before.pixelColor(
+                round((x + dx) * scale), round(y * scale)
+            ) != after.pixelColor(round((x + dx) * scale), round(y * scale))
+        move_pointer(view, x + 11, y)
+        assert view.pointer.startswith("Sample: 0.000021 s · Frame: 1")
+        view.leaveEvent(None)
+        assert view.grab().toImage() == before
+    finally:
+        panel.release()
+
+
+def test_time_guide_tracks_both_channels_and_snaps_only_over_wave(app):
+    from soundexplorer._reference import ReferenceSound
+
+    panel = BrowserPanel()
+    try:
+        view = panel.view
+        panel.resize(1074, 600)
+        panel.show_sound(ReferenceSound())
+        panel.show_channels([0, 1])
+        panel.guides.setChecked(True)
+        panel.show()
+        app.processEvents()
+        view.set_view(467980, 468080)
+        assert view.finish()
+        original = view.grab().toImage()
+        scale = original.devicePixelRatio()
+
+        def changed(x, y):
+            point = QPoint(round(x * scale), round(y * scale))
+            return view.grab().toImage().pixelColor(point) != original.pixelColor(point)
+
+        for lane, frame in enumerate((468000, 468048)):
+            x = view._x_of(frame)
+            move_pointer(view, x + 3, view._wave_rect(lane).center().y())
+            assert (
+                view.pointer
+                == f"Sample: {frame / 48000:.6f} s · Frame: {frame} · Amplitude: 0.5 FS"
+            )
+            for wave, plot in view._lanes():
+                for y in (wave.top() + 8, plot.bottom() - 12):
+                    assert changed(round(x), y)
+                    assert not changed(round(x) + 3, y)
+            move_pointer(view, x + 3, view._plot_rect(lane).center().y())
+            for wave, plot in view._lanes():
+                assert changed(round(x + 3), wave.top() + 8)
+                assert not changed(round(x), wave.top() + 8)
+    finally:
+        panel.release()

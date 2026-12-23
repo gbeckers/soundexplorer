@@ -6,7 +6,7 @@ import math
 import time
 from collections.abc import Callable, Iterable, Sequence
 from datetime import timedelta
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import numpy as np
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
@@ -115,6 +115,12 @@ def _nice_step(least: float) -> float:
     """The smallest of 1, 2, 5 × a power of ten that is at least ``least``."""
     power = 10.0 ** math.floor(math.log10(least))
     return next(m * power for m in (1, 2, 5, 10) if m * power >= least)
+
+
+class _Sample(NamedTuple):
+    frame: int
+    value: float
+    point: QPointF
 
 
 class SpectrogramView(QWidget):
@@ -591,7 +597,9 @@ class SpectrogramView(QWidget):
             return f"⚠ {self._worker.error}"
         seconds = (self.stop - self.start) / sound.samplerate
         per_pixel = seconds / request.width
-        if per_pixel >= 1:
+        if self.stop - self.start <= request.width:
+            resolution = f"{request.width / (self.stop - self.start):.3g} pixels/frame"
+        elif per_pixel >= 1:
             resolution = f"{per_pixel:.3g} s per pixel"
         else:
             resolution = f"{per_pixel * 1000:.3g} ms per pixel"
@@ -611,7 +619,10 @@ class SpectrogramView(QWidget):
             if status.hop_frames is not None:
                 quality += f" · grid hop {status.hop_frames} frames"
         pointer = self.pointer
-        parts = [pointer] if pointer else []
+        # Keep both rows while inspecting samples, even when the pointer leaves.
+        # Changing the label height on hover would move the plot under it.
+        detail = self._detail is not None
+        parts = [pointer] if pointer and not detail else []
         selection = self.selection
         # Not what is already written at the selection itself.
         if selection is not None and not self.settings.selection_labels:
@@ -623,14 +634,21 @@ class SpectrogramView(QWidget):
         duration = (
             format_duration(seconds) if seconds >= 0.01 else f"{seconds * 1000:.4g} ms"
         )
-        parts += [f"{duration} shown", resolution, quality]
+        parts += [f"View duration: {duration}", resolution, quality]
         if status.done and self._shown_version == status.version:
             parts.append("finished")
         elif status.progress >= 1:
             parts.append("finishing")
         else:
             parts.append(f"processing {int(100 * status.progress)}%")
-        return " · ".join(parts)
+        summary = " · ".join(parts)
+        if detail:
+            return (
+                (pointer or "Point at the waveform to inspect a sample")
+                + "\n"
+                + summary
+            )
+        return summary
 
     # --- geometry --------------------------------------------------------
 
@@ -806,17 +824,6 @@ class SpectrogramView(QWidget):
                 self._paint_scale_bar(painter, plot, colormap)
             if stacked:
                 self._paint_name(painter, plot, channel, colormap)
-                x = self._pointer_x
-                if (
-                    not self.settings.guides
-                    and x is not None
-                    and plot.left() <= x <= plot.right()
-                ):
-                    line = QColor(colormap.ink)
-                    line.setAlpha(110)
-                    painter.fillRect(
-                        QRectF(round(x), plot.top(), 1, plot.height()), line
-                    )
             if self.playhead is not None and self.start <= self.playhead <= self.stop:
                 x = round(self._x_of(self.playhead))
                 painter.fillRect(
@@ -826,8 +833,7 @@ class SpectrogramView(QWidget):
             painter.setPen(palette.windowText().color())
             self._paint_frequency_axis(painter, plot, unit=plot is lanes[-1][1])
         self._paint_time_axis(painter, lanes[-1][1])
-        if self.settings.guides:
-            self._paint_guides(painter, lanes, colormap)
+        self._paint_guides(painter, lanes, colormap)
 
     # --- annotations -----------------------------------------------------
 
@@ -1326,14 +1332,40 @@ class SpectrogramView(QWidget):
         lanes: list[tuple[QRectF, QRectF]],
         colormap: _Colormap,
     ) -> None:
+        x, y = self._pointer_x, self._pointer_y
+        if x is None or y is None:
+            return
+        lane = self._lane_at(y)
+        sample = self._sample_at(x, y, lane)
         found = self._guides()
+        line = QColor(colormap.ink)
+        line.setAlpha(140)
+        if self.settings.guides:
+            if found is None and not lanes[lane][0].contains(x, y):
+                return
+            at = round(sample.point.x() if isinstance(sample, _Sample) else x)
+            # Keep the guide visible on bright tones as well as the background.
+            shadow = QColor(0, 0, 0, 85) if line.red() else QColor(255, 255, 255, 85)
+            for wave, plot in lanes:
+                painter.fillRect(
+                    QRectF(at, wave.top(), 1, wave.height()), self.palette().highlight()
+                )
+                painter.fillRect(QRectF(at - 1, plot.top(), 3, plot.height()), shadow)
+                painter.fillRect(QRectF(at, plot.top(), 1, plot.height()), line)
+        elif len(lanes) > 1 and lanes[0][1].left() <= x <= lanes[0][1].right():
+            line.setAlpha(110)
+            for _, plot in lanes:
+                painter.fillRect(QRectF(round(x), plot.top(), 1, plot.height()), line)
+        if isinstance(sample, _Sample) and self._sample_dots():
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(self.palette().text().color(), 1))
+            painter.setBrush(_HAND)
+            painter.drawEllipse(sample.point, 4, 4)
+            painter.restore()
         if found is None:
             return
         x, y, lane, box, text = found
-        line = QColor(colormap.ink)
-        line.setAlpha(140)
-        for _, plot in lanes:  # the time, through all channels
-            painter.fillRect(QRectF(round(x), plot.top(), 1, plot.height()), line)
         plot = lanes[lane][1]
         painter.fillRect(QRectF(plot.left(), round(y), plot.width(), 1), line)
         backdrop = QColor.fromRgb(int(colormap.colors[0]))
@@ -1393,7 +1425,11 @@ class SpectrogramView(QWidget):
         lows = middle - picture.low / picture.amplitude * half
         color = self.palette().text().color()
         painter.save()
-        painter.setClipRect(wave)
+        # Sample centres can be exactly on the plot boundary. Let the dots
+        # extend into the margin without changing the time transform.
+        painter.setClipRect(
+            wave.adjusted(-3, -1, 3, 1) if picture.samples is not None else wave
+        )
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(color)
         painter.setBrush(color)
@@ -1427,6 +1463,13 @@ class SpectrogramView(QWidget):
             label,
         )
 
+    def _sample_dots(self) -> bool:
+        return self._columns() > 4 * (self.stop - self.start)
+
+    @staticmethod
+    def _sample_scale(wave: QRectF, picture: _Picture) -> float:
+        return (wave.height() / 2 - 2) / picture.amplitude
+
     def _paint_samples(
         self, painter: QPainter, wave: QRectF, picture: _Picture
     ) -> None:
@@ -1434,9 +1477,9 @@ class SpectrogramView(QWidget):
         samples = picture.samples
         assert samples is not None
         first = math.ceil(picture.start)
-        markers = self._columns() > 4 * (self.stop - self.start)
+        markers = self._sample_dots()
         middle = wave.center().y()
-        scale = (wave.height() / 2 - 2) / picture.amplitude
+        scale = self._sample_scale(wave, picture)
         boundaries = np.flatnonzero(
             np.diff(np.isfinite(samples), prepend=False, append=False)
         )
@@ -1907,6 +1950,34 @@ class SpectrogramView(QWidget):
         self._point_line(position.x(), position.y())
         self.changed.emit()
 
+    def _sample_at(self, x: float, y: float, lane: int) -> _Sample | str | None:
+        """Nearest visible sample, a reason it is missing, or no sample inspection."""
+        if self._detail is None:
+            return None
+        wave = self._wave_rect(lane)
+        if not wave.contains(x, y):
+            return None
+        picture = self._pictures.get(self.channels[lane])
+        if self._shown_version is None or picture is None or picture.samples is None:
+            return "updating"
+        frame = self.frame_at(x)
+        if not self._detail.request.covered_at(frame):
+            return "gap"
+        first = math.ceil(self.start)
+        samples = picture.samples
+        index = min(max(math.floor(frame + 0.5) - first, 0), len(samples) - 1)
+        if index < 0:
+            return "no visible sample"
+        if not np.isfinite(samples[index]):
+            # Do not round the last covered sample into an adjacent gap.
+            index = math.floor(frame) - first
+            if not 0 <= index < len(samples) or not np.isfinite(samples[index]):
+                return "no visible sample"
+        value = float(samples[index])
+        scale = self._sample_scale(wave, picture)
+        point = QPointF(self._x_of(first + index), wave.center().y() - value * scale)
+        return _Sample(first + index, value, point)
+
     @property
     def pointer(self) -> str:
         """Describe the current pointer, updating even when the view moves under it."""
@@ -1914,65 +1985,58 @@ class SpectrogramView(QWidget):
         if x is None or y is None or self.sound is None or self.stop <= self.start:
             return ""
         lane = self._lane_at(y)
-        wave, plot = self._lanes()[lane]
+        plot = self._plot_rect(lane)
         frame = min(max(self.frame_at(x), self.start), self.stop)
         step = (self.stop - self.start) / self.sound.samplerate / self._columns()
         suffix = ""
-        if wave.contains(x, y) and self._detail is not None:
-            channel = self.channels[lane]
-            picture = self._pictures.get(channel)
-            if (
-                self._shown_version is None
-                or picture is None
-                or picture.samples is None
-            ):
-                return "updating"
-            if not self._detail.request.covered_at(frame):
-                suffix = " · gap"
-            else:
-                first = math.ceil(self.start)
-                index = min(
-                    max(math.floor(frame + 0.5) - first, 0), len(picture.samples) - 1
-                )
-                if not np.isfinite(picture.samples[index]):
-                    index = math.floor(frame) - first
-                if index < 0 or not np.isfinite(picture.samples[index]):
-                    return "no visible sample"
-                frame = first + index
-                value = float(picture.samples[index])
-                suffix = f" · frame {frame} · {value} FS"
-                metadata = self.sound.channels[channel]
-                if metadata.scale and metadata.unit and metadata.unit.strip():
-                    suffix += f" · {value * metadata.scale:.9g} {metadata.unit.strip()}"
+        sample = self._sample_at(x, y, lane)
+        if isinstance(sample, _Sample):
+            frame, value = sample.frame, sample.value
+            suffix = f" · Frame: {frame} · Amplitude: {value:.9g} FS"
+            metadata = self.sound.channels[self.channels[lane]]
+            if metadata.scale and metadata.unit and metadata.unit.strip():
+                suffix += f" · {value * metadata.scale:.9g} {metadata.unit.strip()}"
+        elif sample == "gap":
+            suffix = " · gap"
+        elif isinstance(sample, str):
+            return sample
         elif plot.top() <= y <= plot.bottom():
             suffix = f", {self._frequency_at(y, lane) / 1000:.2f} kHz"
         seconds = frame / self.sound.samplerate
         when = self.sound.start_datetime
         if when is not None:
             at = when + timedelta(seconds=seconds)
-            return (
-                f"{at:%Y-%m-%d} "
-                + _clock((self._origin() + seconds) % 86400, step)
-                + suffix
+            time_text = f"{at:%Y-%m-%d} " + _clock(
+                (self._origin() + seconds) % 86400, step
             )
-        return _clock(seconds, step) + suffix
+        elif isinstance(sample, _Sample):
+            time_text = f"{seconds:.6f} s"
+        else:
+            time_text = _clock(seconds, step)
+        prefix = "Sample: " if isinstance(sample, _Sample) else "Pointer: "
+        return prefix + time_text + suffix
+
+    def _invalidate_pointer(self) -> None:
+        """Repaint the thin strips occupied by the cursor and any level label."""
+        x, y = self._pointer_x, self._pointer_y
+        if x is None or y is None or self.sound is None or self.stop <= self.start:
+            return
+        if self.settings.guides or len(self.channels) > 1:
+            self.update(int(x) - 2, 0, 5, self.height())
+        sample = self._sample_at(x, y, self._lane_at(y))
+        if isinstance(sample, _Sample):
+            self.update(round(sample.point.x()) - 6, 0, 13, self.height())
+        found = self._guides()
+        if found is not None:
+            _, at_y, _, box, _ = found
+            self.update(0, int(at_y) - 2, self.width(), 5)
+            self.update(box.toAlignedRect().adjusted(-2, -2, 2, 2))
 
     def _point_line(self, x: float | None, y: float | None = None) -> None:
-        """Move the lines that follow the pointer: through all channels, or
-        the guides."""
-        before = self._guides()
-        old, self._pointer_x, self._pointer_y = self._pointer_x, x, y
-        if self.settings.guides:
-            for found in (before, self._guides()):  # only where they were and are
-                if found is not None:
-                    at_x, at_y, _, box, _ = found
-                    self.update(int(at_x) - 2, 0, 5, self.height())
-                    self.update(0, int(at_y) - 2, self.width(), 5)
-                    self.update(box.toAlignedRect().adjusted(-2, -2, 2, 2))
-        elif len(self.channels) > 1:
-            for at in (old, x):  # only where the line was and is
-                if at is not None:
-                    self.update(int(at) - 2, 0, 5, self.height())
+        """Invalidate both the old and new positions, including any snapped dot."""
+        self._invalidate_pointer()
+        self._pointer_x, self._pointer_y = x, y
+        self._invalidate_pointer()
 
     def event(self, event: QEvent) -> bool:
         # Pointing at an annotation says what it is.
