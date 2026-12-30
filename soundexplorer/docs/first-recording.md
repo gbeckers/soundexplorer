@@ -19,7 +19,8 @@ picture and press Space to listen, then click Stop.
 
 ## 2. Check the recorder clock
 
-Look at **Duration**, **Channels** and **Start** in the file list.
+Choose **View ▸ Show recording details** and look at **Duration**,
+**Channels** and **Start** in the file list.
 Select the first file and open **Info** to see where its start time came
 from. Compare the next file with your notes.
 

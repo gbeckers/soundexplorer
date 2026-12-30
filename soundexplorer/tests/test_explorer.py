@@ -1,6 +1,8 @@
 """The recordings explorer window, driven without a display."""
 
 import os
+import threading
+import time
 
 import pytest
 from conftest import bext_chunk, ramp, wav_bytes
@@ -9,10 +11,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 pytest.importorskip("yaml")
 
+from PySide6.QtCore import QSettings
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMessageBox, QStyledItemDelegate
 
 from sound import load_sidecar, open_sound, write_sidecar
+from soundexplorer import explorer
 from soundexplorer.explorer import _EDITOR_TAB, _INFO_TAB, ExplorerWindow
 
 
@@ -42,9 +46,10 @@ def folder(tmp_path):
 def rows(window, parent=None):
     """The cells of every row below ``parent``, by name."""
     parent = parent or window.tree.invisibleRootItem()
+    window.details_action.setChecked(True)
     window.finish_scan()
     return {
-        parent.child(i).text(0): [parent.child(i).text(c) for c in range(1, 6)]
+        parent.child(i).text(0): [parent.child(i).text(c) for c in range(2, 7)]
         for i in range(parent.childCount())
     }
 
@@ -62,6 +67,126 @@ def test_starts_empty_with_hints(app):
     assert window.tree.topLevelItemCount() == 0
     assert not window._save_action.isEnabled()
     assert not window._reload_action.isEnabled()
+
+
+def test_simple_view_only_fetches_file_sizes(app, folder, monkeypatch):
+    opened = []
+    monkeypatch.setattr(explorer, "open_sound", opened.append)
+    monkeypatch.setattr(explorer, "load_sidecar", opened.append)
+    window = ExplorerWindow(folder / "day2")
+    try:
+        window.finish_scan()
+        assert not opened
+        assert not window.details_action.isChecked()
+        tree = window.tree
+        assert [
+            tree.headerItem().text(i)
+            for i in range(tree.columnCount())
+            if not tree.isColumnHidden(i)
+        ] == ["Name", "Size"]
+        assert tree.topLevelItemCount() == 3
+        for i in range(3):
+            item = tree.topLevelItem(i)
+            assert item.text(1) and item.text(1) != "cannot be read"
+            assert not item.text(2)
+    finally:
+        window.close()
+
+
+def test_details_prioritise_the_visible_rows(app, tmp_path, monkeypatch):
+    for i in range(80):
+        (tmp_path / f"rec{i}.wav").write_bytes(wav_bytes(ramp(10), 1000))
+    reads = []
+
+    def record(path):
+        reads.append(path)
+        return open_sound(path)
+
+    monkeypatch.setattr(explorer, "open_sound", record)
+    window = ExplorerWindow(tmp_path)
+    try:
+        window.show()
+        window.finish_scan()
+        window.tree.scrollToBottom()
+        app.processEvents()
+        first = window.tree.itemAt(0, 0).text(0)
+        assert first != "rec0.wav"
+        window.details_action.setChecked(True)
+        window.finish_scan()
+        assert reads[0].name == first
+        assert len(set(reads)) == len(reads) == 80
+    finally:
+        window.close()
+
+
+def test_folder_reads_wait_for_the_first_browser_picture(app, folder):
+    window = ExplorerWindow(folder / "day1" / "rec1.wav")
+    try:
+        window.details_action.setChecked(True)
+        view = window.browser.view
+        assert view._shown_version is None
+        window._read_next()
+        assert not window._reading and len(window._pending) == 3
+        assert view.finish()
+        window.finish_scan()
+        assert window.tree.topLevelItem(0).text(2) == "0:00:01.000"
+    finally:
+        window.close()
+
+
+def test_recording_details_preference(app, tmp_path):
+    settings = QSettings(str(tmp_path / "explorer.ini"), QSettings.Format.IniFormat)
+    window = ExplorerWindow(settings=settings)
+    window.details_action.trigger()
+    window.close()
+    restored = ExplorerWindow(settings=settings)
+    assert restored.details_action.isChecked()
+    assert not restored.tree.isColumnHidden(2)
+    restored.details_action.trigger()
+    assert restored.tree.isColumnHidden(2)
+    assert not settings.value("show_details", type=bool)
+    restored.close()
+
+
+@pytest.mark.parametrize("switch_folder", [True, False])
+def test_cancel_slow_details_without_waiting(app, folder, monkeypatch, switch_folder):
+    started = threading.Event()
+    release = threading.Event()
+    reads = []
+
+    def slow_open(path):
+        reads.append((path, threading.current_thread()))
+        started.set()
+        if not release.wait(5):
+            raise TimeoutError("test read was not released")
+        return open_sound(path)
+
+    monkeypatch.setattr(explorer, "open_sound", slow_open)
+    window = ExplorerWindow(folder / "day1")
+    try:
+        window.details_action.setChecked(True)
+        deadline = time.monotonic() + 2
+        while not started.is_set() and time.monotonic() < deadline:
+            app.processEvents()
+            started.wait(0.005)
+        assert started.is_set()
+        assert reads[0][1] is not threading.current_thread()
+        if switch_folder:
+            assert window.set_root(folder / "day2")
+            assert window.tree.topLevelItem(0).text(0) == "broken.wav"
+        else:
+            window.details_action.setChecked(False)
+        release.set()
+        window.finish_scan()
+        assert len([p for p, _ in reads if p.parent == folder / "day1"]) == 1
+        if switch_folder:
+            assert window.tree.topLevelItem(0).text(2) == "cannot be read"
+        else:
+            assert not window.tree.topLevelItem(0).text(2)
+            assert window.tree.topLevelItem(0).text(1)
+    finally:
+        release.set()
+        window.close()
 
 
 def test_lists_folders_first_and_fills_them_when_opened(app, folder):
@@ -366,8 +491,6 @@ def test_no_recording_is_made_of_a_sidecar_or_of_nothing(app, card, tmp_path):
 
 
 def test_many_files_are_asked_about(app, card, monkeypatch):
-    from soundexplorer import explorer
-
     monkeypatch.setattr(explorer, "_MANY_FILES", 3)
     asked = []
     answer = QMessageBox.StandardButton.No

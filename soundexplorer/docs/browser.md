@@ -153,9 +153,12 @@ To look at a part of it:
   also when you open another recording, so that you can look at the same band
   in one recording after another.
 - All channels show the same frequencies.
+- When each frequency bin occupies at least one screen pixel, the browser
+  shows distinct bins. Zoom out until several bins share a pixel and the
+  browser smooths the colours. This affects only the display.
 - Zooming in does not make the picture sharper than its windows allow: a longer
   **Window** can separate closer frequencies at the cost of time detail.
-  **Zero padding** draws the spectrum more smoothly.
+  **Zero padding** places frequency bins closer together.
 - With **Levels** on **Follow the view**, the brightest colour is the highest
   level among the frequencies shown. Zooming in on a band of soft sound
   therefore brings it out, also if there is loud sound elsewhere.

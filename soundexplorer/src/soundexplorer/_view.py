@@ -781,7 +781,13 @@ class SpectrogramView(QWidget):
                 x0, x1 = self._x_of(picture.start), self._x_of(picture.stop)
                 painter.save()
                 painter.setClipRect(plot)
-                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                # Blend only when multiple frequency bins share a device pixel.
+                visible_bins = (self.high - self.low) / picture.bin_hz
+                pixel_height = plot.height() * painter.device().devicePixelRatioF()
+                painter.setRenderHint(
+                    QPainter.RenderHint.SmoothPixmapTransform,
+                    visible_bins > pixel_height,
+                )
                 # Row centres represent bins, highest first. DC lies half a
                 # pixel above the bottom edge, regardless of FFT parity.
                 image = picture.image
@@ -792,7 +798,7 @@ class SpectrogramView(QWidget):
                         0,
                         image.height() - 0.5 - self.high / picture.bin_hz,
                         image.width(),
-                        (self.high - self.low) / picture.bin_hz,
+                        visible_bins,
                     ),
                 )
                 painter.restore()

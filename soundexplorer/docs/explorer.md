@@ -33,7 +33,12 @@ A **sidecar** is a small text file that describes a recording: which audio
 files it is made of, and what the files do not say or say wrongly. Its name
 ends in `.sound.yaml`. See [Describing a recording](editor.md).
 
-Next to each file is what it holds:
+By default the list shows **Name** and **Size**. Sizes come from the file
+system without opening each recording. For a sidecar the size is that of
+the description file itself.
+
+Choose **View ▸ Show recording details** to add the following columns.
+The explorer remembers this choice next time you start it.
 
 | Column | What it says |
 |---|---|
@@ -41,9 +46,13 @@ Next to each file is what it holds:
 | Start | When the recording began, if the file knows |
 | Sidecar | For an audio file, the sidecars in the same folder that use it; for a sidecar, how many files it describes |
 
-These columns are filled in a moment after the list appears, file by file, so
-that a folder of thousands of files can be used at once. A file that cannot be
-read says so in red; rest the pointer on it to see why.
+The explorer fills in sizes and details in the background, starting with
+visible rows. You can select a recording or open another folder while it
+works. Opening another folder cancels pending requests. Turn off **Show
+recording details** to stop opening files for the list, especially on slow
+storage. A read already in progress may take time to finish.
+
+If a file cannot be read, rest the pointer on the red message to see why.
 
 **File ▸ Reload** (F5) reads the folder again, after you added or removed files
 outside the explorer.

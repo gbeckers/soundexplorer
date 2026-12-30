@@ -2873,7 +2873,7 @@ def test_explorer_opens_reference_in_own_browser(app):
     ],
 )
 def test_rendered_tone_centres(app, rate, length, padding, bin_index):
-    # Inspect the final Qt image, including interpolation and the zoom transform.
+    # Inspect the final Qt image, including the zoom transform.
     # Inspecting only the array of bins would miss a half-pixel translation.
     hz = bin_index * rate / (length * padding)
     samples = np.cos(2 * np.pi * hz * np.arange(rate) / rate)
@@ -2899,6 +2899,11 @@ def test_rendered_tone_centres(app, rate, length, padding, bin_index):
         assert np.ptp(intensity) > 100
         peak = (ys[intensity == intensity.min()].mean() + 0.5) / scale
         assert abs(peak - plot.center().y()) <= 2
+        # The whole peak bin has one colour, right up to its half-bin edges.
+        bin_height = plot.height() * scale * rate / (length * padding) / 800
+        distance = abs(ys + 0.5 - plot.center().y() * scale)
+        assert np.all(intensity[distance < bin_height / 2 - 1] == intensity.min())
+        assert np.all(intensity[distance > bin_height / 2 + 1] > intensity.min())
         # Probe both sides of the peak bin, including odd FFTs.
         frame = view.scan.status().hop_frames * 10 + length % 2 / 2
         for offset in (-0.35, 0.35):
@@ -2907,6 +2912,42 @@ def test_rendered_tone_centres(app, rate, length, padding, bin_index):
         assert view.level_at(frame, rate / 2, 0) is not None
     finally:
         window.close()
+
+
+def test_smoothing_only_when_frequency_bins_share_a_device_pixel(app):
+    from soundexplorer._view import SpectrogramView
+
+    view = SpectrogramView()
+    try:
+        view.resize(320, 240)
+        view.apply(ViewSettings(nfft=2048))
+        view.set_sound(ArraySound(np.zeros(4800), samplerate=48000))
+        view.show()
+        app.processEvents()
+        assert view.finish()
+        plot = view._plot_rect()
+        scale = view.devicePixelRatioF()
+        for bins_per_pixel in (1.0, 1.5):
+            span = plot.height() * scale * bins_per_pixel * view._picture.bin_hz
+            view.set_band(0, span)
+            # Alternating black and white rows make any blending visible.
+            view._picture.pixels[::2] = 0xFF000000
+            view._picture.pixels[1::2] = 0xFFFFFFFF
+            image = view.grab().toImage()
+            x = int(plot.center().x() * scale)
+            colours = {
+                image.pixelColor(x, y).red()
+                for y in range(
+                    int(plot.top() * scale) + 10, int(plot.bottom() * scale) - 10
+                )
+            }
+            if bins_per_pixel == 1:
+                assert colours == {0, 255}
+            else:
+                assert any(0 < value < 255 for value in colours)
+    finally:
+        view.set_sound(None)
+        view.close()
 
 
 def test_first_sample_and_view_duration(app):

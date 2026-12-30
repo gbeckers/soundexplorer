@@ -1,9 +1,8 @@
 """Recordings explorer: browse a folder of recordings, inspect and describe them.
 
 The left side is the folder as a tree that lists only folders, audio files and
-sidecars, with duration, channels, sample rate and start time next to each
-file. What is selected there is shown on the right, in one tab per thing that
-can be done with it: *Browser* is the spectrogram of the recording, which is
+sidecars, with file sizes and optional recording details. The tabs on the right
+show the selection. *Browser* is the spectrogram of the recording, which is
 in front at first, *Info* the inspector and *Sidecar* the sidecar editor.
 
 Selecting an audio file edits the sidecar paired with it, or starts one;
@@ -19,11 +18,24 @@ import os
 import sys
 import time
 import warnings
-from collections import deque
+from collections import OrderedDict
 from collections.abc import Sequence
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
+from threading import Event
 
-from PySide6.QtCore import QSettings, QSignalBlocker, Qt, QTimer
+from PySide6.QtCore import (
+    QLocale,
+    QObject,
+    QSettings,
+    QSignalBlocker,
+    Qt,
+    QThreadPool,
+    QTimer,
+    Signal,
+    Slot,
+)
 from PySide6.QtGui import (
     QAction,
     QBrush,
@@ -35,6 +47,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QFileDialog,
     QHeaderView,
     QLabel,
@@ -69,7 +82,7 @@ from .inspector import InfoPanel, is_sidecar, sidecar_for, tree_items
 
 # More files than this are asked about before they are made one recording.
 _MANY_FILES = 200
-_COLUMNS = ("Name", "Duration", "Channels", "Sample rate", "Start", "Sidecar")
+_COLUMNS = ("Name", "Size", "Duration", "Channels", "Sample rate", "Start", "Sidecar")
 _PATH = Qt.ItemDataRole.UserRole
 _KIND = Qt.ItemDataRole.UserRole + 1
 _LOADED = Qt.ItemDataRole.UserRole + 2
@@ -102,13 +115,68 @@ _BROWSER_SEVERAL = (
 _BROWSER_TAB, _INFO_TAB, _EDITOR_TAB = 0, 1, 2
 
 
+@dataclass
+class _FileDetails:
+    """Plain data passed back to the GUI thread for one row."""
+
+    path: Path
+    size: int | None = None
+    cells: tuple[str, ...] = ()
+    members: set[Path] | None = None
+    audio: Path | None = None
+    error: str = ""
+
+
+class _FileReader(QObject):
+    """Read one file at a time without retaining any widgets in the worker."""
+
+    finished = Signal(object, object)
+
+    def read(self, cancelled: Event, path: Path, details: bool) -> None:
+        result = _FileDetails(path)
+        try:
+            if cancelled.is_set():
+                return
+            result.size = path.stat().st_size
+            if not details or cancelled.is_set():
+                return
+            if is_sidecar(path):
+                sidecar = load_sidecar(path)
+                result.members = set()
+                for segment in sidecar.segments:
+                    for name in segment.files:
+                        if cancelled.is_set():
+                            return
+                        result.members.add((path.parent / name).resolve())
+            else:
+                result.audio = path.resolve()
+            if cancelled.is_set():
+                return
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                with open_sound(path) as sound:
+                    start = sound.start_datetime
+                    result.cells = (
+                        format_duration(sound.nframes / sound.samplerate),
+                        str(sound.nchannels),
+                        format_rate(sound.samplerate),
+                        start.strftime("%Y-%m-%d %H:%M:%S") if start else "",
+                    )
+        except Exception as e:  # anything a broken file can throw
+            result.error = str(e) or type(e).__name__
+        finally:
+            self.finished.emit(cancelled, result)
+
+
 class ExplorerWindow(QMainWindow):
     """Main window: a folder tree, and tabs acting on what is selected in it."""
 
     #: What the program is called in the title of the window.
     program_name = "Recordings Explorer"
 
-    def __init__(self, path: str | Path | None = None) -> None:
+    def __init__(
+        self, path: str | Path | None = None, *, settings: QSettings | None = None
+    ) -> None:
         super().__init__()
         self.root: Path | None = None
         # The selected files, and the selection that each tab was filled for.
@@ -118,13 +186,24 @@ class ExplorerWindow(QMainWindow):
         # Whether the editor holds what New recording from selection made.
         self._arranged = False
         self._browser_for: tuple[Path, ...] | None = None
-        self._unscanned: deque[QTreeWidgetItem] = deque()
+        self._files: dict[Path, QTreeWidgetItem] = {}
+        self._pending: OrderedDict[Path, None] = OrderedDict()
+        # Match sidecars to audio by listing folder and resolved filename.
+        # Either row can finish first, including aliases of the same file.
+        self._audio_rows: dict[tuple[Path, Path], list[QTreeWidgetItem]] = {}
+        self._described: dict[tuple[Path, Path], list[Path]] = {}
+        self._cancelled = Event()
+        self._reading = False
+        self._reader = _FileReader()
+        self._reader.finished.connect(
+            self._file_read, Qt.ConnectionType.QueuedConnection
+        )
         self.resize(1500, 900)
         self.setAcceptDrops(True)
 
         self._scan_timer = QTimer(self)
-        self._scan_timer.setInterval(0)
-        self._scan_timer.timeout.connect(self._scan_some)
+        self._scan_timer.setSingleShot(True)
+        self._scan_timer.timeout.connect(self._read_next)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(self._build_tree_panel())
@@ -135,6 +214,13 @@ class ExplorerWindow(QMainWindow):
         self.setCentralWidget(splitter)
 
         self._build_menus()
+        if settings is not None:
+            self.details_action.setChecked(
+                bool(settings.value("show_details", False, type=bool))
+            )
+            self.details_action.toggled.connect(
+                lambda checked: settings.setValue("show_details", checked)
+            )
         self.editor.changed.connect(self._sync)
         self.editor.saved.connect(self._on_saved)
         self.info.changed.connect(self._sync)
@@ -167,7 +253,7 @@ class ExplorerWindow(QMainWindow):
         header.setStretchLastSection(True)
         for column in range(1, len(_COLUMNS) - 1):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
-        self.tree.setColumnWidth(0, 260)
+        self.tree.setColumnWidth(0, 220)
         self.tree.itemExpanded.connect(self._load_folder)
         self.tree.itemSelectionChanged.connect(self._on_selection_changed)
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -247,6 +333,12 @@ class ExplorerWindow(QMainWindow):
             "Copy all info as &text", self.info.copy_all, QKeySequence("Ctrl+Shift+C")
         )
         edit_menu.addActions([self._copy_action, self._copy_all_action])
+
+        view_menu = self.menuBar().addMenu("&View")
+        self.details_action = view_menu.addAction("Show recording &details")
+        self.details_action.setCheckable(True)
+        self.details_action.toggled.connect(self._show_details)
+        self._show_details(False)
 
         # The editor's own actions are not used: these are only available
         # while the editor is what the user is looking at.
@@ -360,7 +452,10 @@ class ExplorerWindow(QMainWindow):
         """Rebuild the tree with these folders open and these files selected."""
         assert self.root is not None
         blocker = QSignalBlocker(self.tree)
-        self._unscanned.clear()
+        self._cancel_scan()
+        self._files.clear()
+        self._audio_rows.clear()
+        self._described.clear()
         self.tree.clear()
         self._populate(self.tree.invisibleRootItem(), self.root)
         for folder in expanded:  # parents come before their children
@@ -390,40 +485,17 @@ class ExplorerWindow(QMainWindow):
             item.setFlags(Qt.ItemFlag.NoItemFlags)
             return
 
-        # Which sidecars in this folder describe which of its files.
-        members: dict[Path, set[Path]] = {}
-        described: dict[Path, list[str]] = {}
-        for path in files:
-            if is_sidecar(path):
-                try:
-                    sidecar = load_sidecar(path)
-                except Exception:  # the row will say what is wrong with it
-                    continue
-                members[path] = {
-                    (path.parent / name).resolve()
-                    for segment in sidecar.segments
-                    for name in segment.files
-                }
-                for member in members[path]:
-                    described.setdefault(member, []).append(path.name)
-
         for path in sorted(folders, key=_natural_key):
             item = self._item(parent, path, _FOLDER)
             item.setChildIndicatorPolicy(
                 QTreeWidgetItem.ChildIndicatorPolicy.ShowIndicator
             )
         for path in sorted(files, key=_natural_key):
-            if is_sidecar(path):
-                item = self._item(parent, path, _SIDECAR)
-                if path in members:
-                    count = len(members[path])
-                    item.setText(5, f"{count} file{'' if count == 1 else 's'}")
-            else:
-                item = self._item(parent, path, _AUDIO)
-                item.setText(5, ", ".join(described.get(path.resolve(), [])))
-            self._unscanned.append(item)
-        if self._unscanned:
-            self._scan_timer.start()
+            kind = _SIDECAR if is_sidecar(path) else _AUDIO
+            self._files[path] = self._item(parent, path, kind)
+            self._pending[path] = None
+        if files:
+            self._scan_timer.start(0)
 
     def _item(self, parent: QTreeWidgetItem, path: Path, kind: str) -> QTreeWidgetItem:
         item = QTreeWidgetItem(parent, [path.name])
@@ -469,44 +541,106 @@ class ExplorerWindow(QMainWindow):
 
     # --- what the rows say about their files ----------------------------
 
-    def _scan_some(self) -> None:
-        """Describe files for a moment, then let the window react again."""
-        deadline = time.monotonic() + 0.02
-        while self._unscanned and time.monotonic() < deadline:
-            self._scan(self._unscanned.popleft())
-        if not self._unscanned:
-            self._scan_timer.stop()
-
-    def finish_scan(self) -> None:
-        """Describe every file that is listed but not described yet."""
-        while self._unscanned:
-            self._scan(self._unscanned.popleft())
+    def _cancel_scan(self) -> None:
+        # A filesystem call already in progress may take arbitrarily long.
+        # Discard its result without waiting for it or touching stale items.
+        self._cancelled.set()
+        self._cancelled = Event()
         self._scan_timer.stop()
+        self._pending.clear()
 
-    def _scan(self, item: QTreeWidgetItem) -> None:
-        path = Path(item.data(0, _PATH))
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                with open_sound(path) as sound:
-                    start = sound.start_datetime
-                    cells = [
-                        format_duration(sound.nframes / sound.samplerate),
-                        str(sound.nchannels),
-                        format_rate(sound.samplerate),
-                        start.strftime("%Y-%m-%d %H:%M:%S") if start else "",
-                    ]
-        except Exception as e:  # anything a broken file can throw
-            item.setText(1, "cannot be read")
-            item.setForeground(1, QBrush(QColor(_ERROR_COLOR)))
-            item.setToolTip(1, str(e))
+    def _show_details(self, checked: bool) -> None:
+        self._cancel_scan()
+        for column in range(2, len(_COLUMNS)):
+            self.tree.setColumnHidden(column, not checked)
+        for path, item in self._files.items():
+            if not item.text(1) or (checked and not item.text(2)):
+                self._pending[path] = None
+        if self._pending:
+            self._scan_timer.start(0)
+
+    def _next_path(self) -> Path:
+        """Prefer rows in the viewport, including after scrolling."""
+        item = self.tree.itemAt(0, 0)
+        while (
+            item is not None
+            and self.tree.visualItemRect(item).top() < self.tree.viewport().height()
+        ):
+            if item.data(0, _KIND) in (_AUDIO, _SIDECAR):
+                path = Path(item.data(0, _PATH))
+                if path in self._pending:
+                    del self._pending[path]
+                    return path
+            item = self.tree.itemBelow(item)
+        return self._pending.popitem(last=False)[0]
+
+    def _read_next(self) -> None:
+        if self._reading or not self._pending:
             return
-        for column, text in enumerate(cells, start=1):
+        view = self.browser.view
+        if view._poll.isActive() and view._shown_version is None:
+            # Give the first spectrogram preview priority on slow storage.
+            self._scan_timer.start(50)
+            return
+        self._reading = True
+        read = partial(
+            self._reader.read,
+            self._cancelled,
+            self._next_path(),
+            self.details_action.isChecked(),
+        )
+        QThreadPool.globalInstance().start(read)
+
+    @Slot(object, object)
+    def _file_read(self, cancelled: Event, result: _FileDetails) -> None:
+        self._reading = False
+        if not cancelled.is_set():
+            self._fill_row(result)
+        if self._pending:
+            self._scan_timer.start(0)
+
+    def _fill_row(self, result: _FileDetails) -> None:
+        path = result.path
+        item = self._files[path]
+        if result.size is not None:
+            item.setText(
+                1,
+                QLocale().formattedDataSize(
+                    result.size, 1, QLocale.DataSizeFormat.DataSizeSIFormat
+                ),
+            )
+        if result.members is not None:
+            count = len(result.members)
+            item.setText(6, f"{count} file{'' if count == 1 else 's'}")
+            for member in result.members:
+                key = (path.parent, member)
+                names = self._described.setdefault(key, [])
+                names.append(path)
+                names.sort(key=_natural_key)
+                for audio in self._audio_rows.get(key, []):
+                    audio.setText(6, ", ".join(p.name for p in names))
+        elif result.audio is not None:
+            key = (path.parent, result.audio)
+            self._audio_rows.setdefault(key, []).append(item)
+            item.setText(6, ", ".join(p.name for p in self._described.get(key, [])))
+        if result.error:
+            column = 1 if result.size is None else 2
+            item.setText(column, "cannot be read")
+            item.setForeground(column, QBrush(QColor(_ERROR_COLOR)))
+            item.setToolTip(column, result.error)
+            return
+        for column, text in enumerate(result.cells, start=2):
             item.setText(column, text)
-        for column in (1, 2, 3):
+        for column in (1, 2, 3, 4):
             item.setTextAlignment(
                 column, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
+
+    def finish_scan(self) -> None:
+        """Wait for the requested file columns, processing queued GUI results."""
+        while self._pending or self._reading:
+            QApplication.processEvents()
+            time.sleep(0.001)
 
     # --- the selection --------------------------------------------------
 
@@ -703,6 +837,7 @@ class ExplorerWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self.editor.confirm_discard():
+            self._cancel_scan()
             self.browser.release()
             event.accept()
         else:
@@ -731,7 +866,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     app = application(argv)
     settings = QSettings("sound", "explorer")
     path = argv[1] if len(argv) > 1 else settings.value("root")
-    window = ExplorerWindow(path if path and Path(path).exists() else None)
+    window = ExplorerWindow(
+        path if path and Path(path).exists() else None, settings=settings
+    )
     window.browser.restore(QSettings("sound", "browser"))
     window.show()
     status = app.exec()
