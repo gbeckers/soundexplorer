@@ -248,7 +248,7 @@ class SpectrogramView(QWidget):
     # --- what is shown ---------------------------------------------------
 
     def set_sound(self, sound: Sound | None) -> None:
-        """Show ``sound`` from beginning to end; ``None`` shows nothing.
+        """Show all channels of ``sound`` from beginning to end. Clear on ``None``.
 
         The view reads the sound from a thread of its own until another sound
         is set, and does not close it.
@@ -270,7 +270,8 @@ class SpectrogramView(QWidget):
         self.set_reference(None)
         self.selection_band = None
         self.selection_modifiers = Qt.KeyboardModifier.NoModifier
-        self.channels, self.channel = (0,), 0
+        self.channels = tuple(range(sound.nchannels)) if sound is not None else (0,)
+        self.channel = 0
         self.start, self.stop = 0.0, float(sound.nframes if sound else 0)
         # The frequencies stay as they were, as far as this sound has them.
         if sound is not None and self.band is not None:

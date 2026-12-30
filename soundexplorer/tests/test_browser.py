@@ -98,10 +98,23 @@ def test_shows_a_file_from_beginning_to_end(window):
     assert not window.grab().isNull()
 
 
+def test_opening_another_sound_restores_all_channels(window):
+    panel = window.panel
+    panel.show_channels([1])
+    panel.show_sound(ArraySound(np.zeros((4800, 4)), samplerate=48000))
+    assert panel.view.finish()
+    assert panel.view.channels == (0, 1, 2, 3)
+    assert panel.view.played == (0,)
+    assert tuple(panel.view._pictures) == panel.view.channels
+    assert panel.channel.text() == "All channels"
+
+
 def test_channel_and_window_change_the_picture(window):
     panel, view = window.panel, window.panel.view
     assert [a.text() for a in panel._channel_actions] == ["ch0", "ch1"]
-    assert panel.channel.text() == "ch0"
+    assert panel.channel.text() == "All channels"
+    assert view.played == (0,)
+    assert all(action.isChecked() for action in panel._channel_actions)
     panel.show_channels([1])
     assert panel.channel.text() == "ch1"
     assert view.finish()
@@ -518,6 +531,7 @@ def test_plain_drag_still_moves_and_keys_handle_the_selection(window):
 
 
 def test_frequencies_are_zoomed_and_moved(window, app):
+    window.panel.show_channels([0])
     view = window.panel.view
     plot = view._plot_rect()
     x, middle = int(plot.center().x()), plot.center().y()
@@ -585,6 +599,7 @@ def test_frequencies_are_zoomed_and_moved(window, app):
 
 
 def test_times_and_frequencies_are_written_at_the_selection(window, app):
+    window.panel.show_channels([0])
     panel, view = window.panel, window.panel.view
     plot = view._plot_rect()
 
@@ -631,6 +646,7 @@ def test_times_and_frequencies_are_written_at_the_selection(window, app):
 
 
 def test_what_is_selected_is_described_and_measured(window, app):
+    window.panel.show_channels([0])
     panel, view, info = window.panel, window.panel.view, window.panel.info
     assert info.isHidden()
     view.select(24000, 72000, 2000, 4000)
@@ -662,8 +678,11 @@ def test_what_is_selected_is_described_and_measured(window, app):
 
 def test_channels_are_shown_one_below_the_other(window, app):
     panel, view = window.panel, window.panel.view
-    alone = view._plot_rect()
     everything, _, left, right = panel.channel.menu().actions()
+    right.trigger()
+    assert view.channels == (0,)
+    assert panel.channel.text() == "ch0"
+    alone = view._plot_rect()
     everything.trigger()
     assert view.channels == (0, 1) and view.channel == 0
     assert panel.channel.text() == "All channels"
@@ -725,6 +744,7 @@ def test_stereo_channel_selection(window):
     panel, view = window.panel, window.panel.view
     heard = []
     view.listened.connect(lambda: heard.append(view.played))
+    panel.show_channels([0])
     panel.play_stereo.setChecked(True)
     assert view.played == (0,) and heard == []  # one is shown: no pair
     panel.show_channels([0, 1])
@@ -744,7 +764,6 @@ def test_two_channels_are_played_in_stereo(window):
     panel, view, player = window.panel, window.panel.view, window.panel.player
     player.volume = 0.0
     panel.play_stereo.setChecked(True)
-    panel.show_channels([0, 1])
     view.listen(1)
     view.select(24000, 36000)
     panel.toggle_play()
@@ -1205,6 +1224,8 @@ def move_pointer(view, x, y):
 
 
 def test_guides_say_frequency_and_level_at_the_pointer(window, app):
+    window.panel.show_channels([0])
+    assert window.panel.view.finish()
     panel, view = window.panel, window.panel.view
     plot = view._plot_rect()
     x, y = view._x_of(48128), view._y_of(3000)
@@ -2230,6 +2251,7 @@ def test_host_overview_changes_only_display_and_reuses_data(app, wav):
         assert panel.open(wav)
         view = panel.view
         assert view.finish()
+        assert requests[0].channels == (0, 1)
         assert view.level_at(48000, 3000, 0) == pytest.approx(-20)
         view.select(24000, 72000, 2000, 4000)
         assert panel.info.finish()

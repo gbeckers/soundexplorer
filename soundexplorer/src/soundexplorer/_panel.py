@@ -373,7 +373,7 @@ class BrowserPanel(QStackedWidget):
         )
 
     def _fill_channels(self, names: Sequence[str]) -> None:
-        """Offer the channels of a sound to choose from; the first is shown."""
+        """Match the channel menu to the newly opened sound."""
         menu = self.channel.menu()
         menu.clear()
         everything = menu.addAction("All channels")
@@ -386,7 +386,7 @@ class BrowserPanel(QStackedWidget):
             action.setCheckable(True)
             action.triggered.connect(self._channels_ticked)
             self._channel_actions.append(action)
-        self.show_channels([0])
+        self.show_channels(self.view.channels)
 
     def _channels_ticked(self) -> None:
         ticked = [i for i, a in enumerate(self._channel_actions) if a.isChecked()]

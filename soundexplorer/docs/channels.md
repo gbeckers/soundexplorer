@@ -1,5 +1,8 @@
 # Compare channels and listen in stereo
 
+The browser opens with all channels visible. Click a channel in the
+**Channel** menu to hide it.
+
 The **Channel** button shows which channels you are looking at. Click it for a
 menu:
 
