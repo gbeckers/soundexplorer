@@ -1257,8 +1257,9 @@ class SpectrogramView(QWidget):
         Decibels relative to a sine as large as the recording can hold. It is
         the level of one pixel: of the frequency bin that ``frequency`` is
         in, as the mean or the highest, by the settings, of the windows read
-        for that pixel's time. Return None in a gap, for a column without
-        contributing windows, or while displaying an earlier view.
+        for that pixel's time. At close zoom, report the spectrum drawn
+        across the cell around its centre. Return None in a gap, where no
+        spectrum is drawn, or while displaying an earlier view.
         """
         return self._level_readout(frame, frequency, channel)[0]
 
@@ -1289,14 +1290,9 @@ class SpectrogramView(QWidget):
         if not 0 <= share <= 1 or not 0 <= frequency <= sound.samplerate / 2:
             return None, ""
         column = min(int(share * columns), columns - 1)
+        if picture.spectrum_source is not None:
+            column = picture.spectrum_source[column]
         if not picture.available[column]:
-            if picture.drawn_centres is not None and np.isfinite(
-                picture.drawn_centres[column]
-            ):
-                return (
-                    None,
-                    f"no window · showing centre at frame {picture.drawn_centres[column]:.1f}",
-                )
             return None, "no window" if picture.visited[column] else "not inspected"
         row = min(max(round(frequency / picture.bin_hz), 0), nbins - 1)
         return float(picture.level[column, row]), ""

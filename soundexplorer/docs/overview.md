@@ -34,13 +34,15 @@ The spectrogram reserves three colours outside its level scale. With
 | --- | --- |
 | **gap** | No recorded audio anywhere in the column. The gap colour depends on the colormap. |
 | **not inspected** | Blue-grey. The scan has yet to visit this column. |
-| **no window** | Teal. The column contains audio but has no contributing window. |
-| **no window · showing centre at frame …** | At high zoom, the colour comes from the indicated nearby spectrum. |
+| **no window** | Teal. The column contains audio but has no spectrum to display. |
 
-With the fixed grid, zooming in can separate consecutive spectral centres by
-many pixels. The browser draws each spectrum up to half a hop on either
-side, stopping at gaps. Only the column containing its centre reports a
-level. A view containing no centre shows no spectrum. Zoom out or choose a
+At close zoom, the browser draws each spectrum up to half a hop on
+either side of its centre, stopping at gaps. The guide reports the level
+of that spectrum anywhere in the coloured cell. The nearest centre to
+the pixel midpoint supplies the reading. An exact tie goes to the later
+centre. Moving within a cell does not produce a new measurement.
+
+A view containing no centre shows no spectrum. Zoom out or choose a
 shorter window to see more centres.
 
 The oscillogram breaks where no waveform data are available. Intentional

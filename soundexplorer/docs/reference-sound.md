@@ -80,8 +80,8 @@ A longer window can separate nearby tones that padding alone cannot resolve.
 7 and 8 seconds. The expected levels relative to a full-scale sine are
 approximately −6.02, −26.02, −46.02 and −66.02 dB. Use fixed colour
 limits across the four bursts to compare them visually. A column that
-includes a ramp or silence can have a lower mean. At high zoom, use
-columns with a [spectral centre](overview.md) for numerical readings.
+includes a ramp or silence can have a lower mean. At high zoom, the guide
+reports the same level throughout each [spectral cell](overview.md).
 
 ## Compare with another program
 

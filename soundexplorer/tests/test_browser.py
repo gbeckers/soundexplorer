@@ -2519,9 +2519,35 @@ def test_complete_overview_waveform_without_spectral_centre(app, wav):
         assert picture.high[only_wave].max() == 16000 / 32768
         request = view.overview_request
         i = np.flatnonzero(only_wave)[0]
-        assert view.level_at(request.edges[i : i + 2].mean(), 3000, 0) is None
+        frame = request.edges[i : i + 2].mean()
+        assert view.scan.result().count[i] == 0
+        assert view.level_at(frame, 3000, 0) == view.level_at(0, 3000, 0)
+        assert view.level_at(frame, 3000, 0) is not None
     finally:
         panel.release()
+
+
+def test_guides_follow_the_displayed_spectrum_across_half_hop_boundaries(window):
+    panel, view = window.panel, window.panel.view
+    panel.guides.setChecked(True)
+    # One frame per pixel, with pixel midpoints at integer frames. The first
+    # visible window is truncated at the file boundary. The second is full.
+    view.set_view(0.5, 0.5 + view._columns())
+    assert view.finish()
+    assert view.scan.status().hop_frames == 120
+    for channel, frequency in enumerate((3000, 12000)):
+        before = view.level_at(120, frequency, channel)
+        after = view.level_at(240, frequency, channel)
+        assert before is not None and after is not None and before != after
+        for frame, expected in ((179, before), (180, after), (181, after)):
+            assert view.level_at(frame, frequency, channel) == expected
+            move_pointer(view, view._x_of(frame), view._y_of(frequency))
+            assert view._guides()[channel].text.endswith(f" · {expected:.1f} dB")
+
+    # A close view between centres cannot borrow spectra from outside the view.
+    view.set_view(150, 210)
+    assert view.finish()
+    assert view._level_readout(180, 3000, 0) == (None, "no window")
 
 
 def test_overview_switch_and_restore(app, wav, tmp_path):
@@ -2601,14 +2627,14 @@ def test_complete_draws_cells_only_within_the_same_extent(app, make_wav):
             edges = view.overview_request.edges
             mid = (edges[1:] + edges[:-1]) / 2
             i = np.argmin(abs(mid - 40))
-            assert pic.drawn_centres[i] == 0
+            assert pic.spectrum_source[i] == 0
             assert not pic.available[i]
             np.testing.assert_array_equal(pic.pixels[:, i], pic.pixels[:, 0])
-            assert view.level_at(mid[i], 0, 0) is None
-            assert "centre at frame 0" in view._level_readout(mid[i], 0, 0)[1]
+            assert view.level_at(mid[i], 0, 0) == view.level_at(0, 0, 0)
             assert view.level_at(0, 0, 0) is not None
             assert view._level_readout(70, 0, 0)[1] == "gap"
-            assert np.isnan(pic.drawn_centres[np.argmin(abs(mid - 100))])
+            j = np.argmin(abs(mid - 100))
+            assert pic.spectrum_source[j] == j
             assert view._level_readout(100, 0, 0)[1] == "no window"
         finally:
             panel.release()

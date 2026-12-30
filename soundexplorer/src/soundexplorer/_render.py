@@ -220,15 +220,16 @@ class _Picture:
     gap: np.ndarray
     available: np.ndarray
     waveform_available: np.ndarray
-    drawn_centres: np.ndarray | None
+    # Column supplying each displayed spectrum and its pointer reading.
+    spectrum_source: np.ndarray | None
     visited: np.ndarray
     samples: np.ndarray | None
 
 
 def _spectrum_cells(
     request: OverviewRequest, hop: int, have: np.ndarray, visited: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
-    """Map empty pixels to fixed-grid spectra for drawing only.
+) -> np.ndarray:
+    """Map display columns to their source columns on the fixed grid.
 
     At this zoom there is at most one centre per column. Assign pixel
     midpoints to the nearest centre, breaking ties towards the later one.
@@ -248,7 +249,7 @@ def _spectrum_cells(
     begun = np.searchsorted(starts, np.minimum(midpoints, centres), side="right")
     ended = np.searchsorted(ends, np.maximum(midpoints, centres), side="right")
     draw &= begun > ended
-    return source, np.where(draw, centres, np.nan)
+    return np.where(draw, source, np.arange(request.width))
 
 
 def paint_pictures(
@@ -272,9 +273,9 @@ def paint_pictures(
         else ~gap & visited & (result.sample_count > 0)
     )
     missing = ~have & ~gap
-    drawn_centres = None
+    spectrum_source = None
     if hop_frames and request.stop - request.start < hop_frames * request.width:
-        source, drawn_centres = _spectrum_cells(request, hop_frames, have, visited)
+        spectrum_source = _spectrum_cells(request, hop_frames, have, visited)
 
     powers = [s.peak if settings.statistic == "max" else s.mean for s in snaps]
     levels = []
@@ -340,9 +341,8 @@ def paint_pictures(
         pixels[gap] = colormap.gap
         pixels[missing & ~visited] = _PENDING
         pixels[missing & visited] = _NO_WINDOW
-        if drawn_centres is not None:
-            draw = np.isfinite(drawn_centres)
-            pixels[draw] = pixels[source[draw]]
+        if spectrum_source is not None:
+            pixels = pixels[spectrum_source]
         pixels = np.ascontiguousarray(pixels.T[::-1])  # highest bin first
         height, width = pixels.shape
         image = QImage(
@@ -361,7 +361,7 @@ def paint_pictures(
             gap,
             have,
             waveform,
-            drawn_centres,
+            spectrum_source,
             visited,
             None if samples is None else samples[:, i],
         )

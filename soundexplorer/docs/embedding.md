@@ -280,8 +280,9 @@ For each bin the provider computes the mean and maximum of linear power
 before conversion to decibels. The pointer reports the column statistic.
 At high zoom the browser extends each spectrum visually by up to half a
 hop within the same contiguous extent. Columns between centres retain
-zero contributions and have no spectral level. The pointer guide identifies
-the centre used for the colour. A short stretch of audio can fall entirely between centres.
+zero contributions in the overview result. The pointer guide and
+`level_at()` report the level of the spectrum used for the colour wherever
+one is drawn. A short stretch of audio can fall entirely between centres.
 `status.missed_extents` counts visible stretches with no centre, even when
 another stretch contributes to the same column.
 
