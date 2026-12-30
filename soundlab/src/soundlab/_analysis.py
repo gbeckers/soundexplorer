@@ -135,11 +135,16 @@ class Analysis:
         hop_ms: float = 1,
         band: tuple[float, float] | None = None,
         use_margins: bool = False,
+        include_flatness: bool = False,
     ) -> AmplitudeEnvelope:
         """Compute a band envelope, optionally extending into available margins."""
         if not isinstance(use_margins, bool):
             raise TypeError("use_margins must be a boolean")
-        return self._cached(_envelope, (window_ms, hop_ms, band, use_margins))
+        if not isinstance(include_flatness, bool):
+            raise TypeError("include_flatness must be a boolean")
+        return self._cached(
+            _envelope, (window_ms, hop_ms, band, use_margins, include_flatness)
+        )
 
     @property
     def pulses(self) -> Pulses:
@@ -155,12 +160,19 @@ class Analysis:
         use_margins: bool = False,
         min_interval_ms: float = 40,
         prominence: float = 0.3,
+        min_flatness_db: float | None = None,
     ) -> Pulses:
         """Detect pulses, reusing the envelope when only peak criteria change."""
         envelope = self.get_amplitude_envelope(
-            window_ms=window_ms, hop_ms=hop_ms, band=band, use_margins=use_margins
+            window_ms=window_ms,
+            hop_ms=hop_ms,
+            band=band,
+            use_margins=use_margins,
+            include_flatness=min_flatness_db is not None,
         )
-        return self._cached(_pulses, (envelope, min_interval_ms, prominence))
+        return self._cached(
+            _pulses, (envelope, min_interval_ms, prominence, min_flatness_db)
+        )
 
     @property
     def spectrum(self) -> Spectrum:
@@ -182,9 +194,9 @@ class Analysis:
 
 def _envelope(
     analysis: Analysis,
-    inputs: tuple[float, float, tuple[float, float] | None, bool],
+    inputs: tuple[float, float, tuple[float, float] | None, bool, bool],
 ) -> AmplitudeEnvelope:
-    window, hop, band, margins = inputs
+    window, hop, band, margins, include_flatness = inputs
     episode = analysis.episode
     return amplitude_envelope(
         analysis.waveform_with_margins if margins else analysis.waveform,
@@ -192,15 +204,21 @@ def _envelope(
         window_ms=window,
         hop_ms=hop,
         band=band,
+        include_flatness=include_flatness,
         target=(episode.start, episode.stop) if margins else None,
     )
 
 
 def _pulses(
-    analysis: Analysis, inputs: tuple[AmplitudeEnvelope, float, float]
+    analysis: Analysis, inputs: tuple[AmplitudeEnvelope, float, float, float | None]
 ) -> Pulses:
-    envelope, interval, prominence = inputs
-    return detect_pulses(envelope, min_interval_ms=interval, prominence=prominence)
+    envelope, interval, prominence, threshold = inputs
+    return detect_pulses(
+        envelope,
+        min_interval_ms=interval,
+        prominence=prominence,
+        min_flatness_db=threshold,
+    )
 
 
 def _spectrogram(analysis: Analysis, grid: SpectrogramGrid) -> Spectrogram:

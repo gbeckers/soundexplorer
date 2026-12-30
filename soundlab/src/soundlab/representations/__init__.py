@@ -2,7 +2,7 @@
 
 from .contour import Contour, peak_frequency
 from .envelope import AmplitudeEnvelope, amplitude_envelope
-from .pulses import Pulses, detect_pulses
+from .pulses import PulseCandidate, Pulses, detect_pulses
 from .spectrogram import (
     Spectrogram,
     SpectrogramGrid,
@@ -15,6 +15,7 @@ from .spectrum import Spectrum
 __all__ = [
     "AmplitudeEnvelope",
     "Contour",
+    "PulseCandidate",
     "Pulses",
     "Spectrogram",
     "SpectrogramGrid",

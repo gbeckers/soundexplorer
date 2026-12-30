@@ -75,6 +75,8 @@ See [Detecting pulses](pulses.md) for an example.
 .. autoclass:: soundlab.Pulses
    :members:
 
+.. autoclass:: soundlab.representations.PulseCandidate
+
 .. autofunction:: soundlab.representations.detect_pulses
 
 .. autoclass:: soundlab.features.PulseStatistics

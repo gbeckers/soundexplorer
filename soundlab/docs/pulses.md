@@ -100,3 +100,42 @@ It gives one count, rate in Hz and population standard deviation of
 intervals in seconds per channel. The rate is the number of intervals
 divided by the time between the first and last pulse. It requires two
 pulses. Interval deviation requires three. Missing values are NaN.
+
+## Distinguish broadband pulses from beating tones
+
+Two nearby tones can produce envelope peaks at their difference frequency.
+If the pulses of interest are broadband, try a minimum spectral flatness.
+Here two tones 16 Hz apart produce peaks about 62.5 ms apart.
+
+```python
+t = np.arange(2400) / fs
+tones = np.cos(2*np.pi*500*t) + np.cos(2*np.pi*516*t)
+beats = Analysis(ArraySound(tones, samplerate=fs))
+assert len(beats.pulses.times[0]) >= 4
+filtered = beats.get_pulses(min_flatness_db=-12)
+for peak in filtered.candidates[0]:
+    print(peak.time, peak.prominence, peak.flatness_db, peak.status)
+assert len(filtered.times[0]) == 0
+```
+
+With a threshold, Soundlab first finds prominent peaks within the target.
+At each peak it reads the flatness of the same Hann window and inclusive
+frequency band used for the envelope. Only peaks at or above the threshold
+compete for minimum spacing. The prominence reference still includes all
+in-target frames, even a loud tonal peak. Candidate status is `accepted`,
+`flatness` or `spacing`. Without a threshold (the default), SciPy applies
+spacing before prominence as before, and `candidates` is empty.
+
+For direct array use, pass `include_flatness=True` to `amplitude_envelope`
+and `min_flatness_db` to `detect_pulses`. The read-only `flatness_db` array
+has the same shape as the envelope. Changing the threshold in Analysis
+reuses this array.
+
+Flatness is ten times the base-10 logarithm of the geometric mean divided
+by the arithmetic mean of the selected one-sided PSD bins (at least two).
+Silence gives NaN and a zero bin in an otherwise occupied spectrum gives
+negative infinity. Neither passes a finite threshold.
+
+The example value of −12 dB is illustrative. Compare labelled calls at fixed
+window, frequency band and sample rate. Background noise can raise flatness,
+while a genuine pulse overlapping strong harmonics can fall below the cutoff.

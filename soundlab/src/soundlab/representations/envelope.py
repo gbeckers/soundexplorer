@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 
+from ..features import spectral_flatness
 from ._arrays import Array, number, readonly
 from .spectrogram import _frames, _positive, spectrogram_from_frames
 
@@ -28,6 +29,7 @@ class AmplitudeEnvelope:
     fft_frames: int
     band: tuple[float, float] | None
     duration: float
+    flatness_db: Array | None = None
 
     @property
     def timeaxis(self) -> int:
@@ -54,6 +56,10 @@ class AmplitudeEnvelope:
             raise ValueError("envelope values must be finite and nonnegative")
         if not np.all(np.isfinite(self.times)) or np.any(np.diff(self.times) <= 0):
             raise ValueError("envelope times must be finite and increasing")
+        if self.flatness_db is not None:
+            if self.flatness_db.shape != self.values.shape:
+                raise ValueError("flatness must match envelope shape")
+            object.__setattr__(self, "flatness_db", readonly(self.flatness_db))
         object.__setattr__(self, "times", readonly(self.times))
         object.__setattr__(self, "values", readonly(self.values))
 
@@ -65,11 +71,14 @@ def amplitude_envelope(
     window_ms: float = 15,
     hop_ms: float = 1,
     band: tuple[float, float] | None = None,
+    include_flatness: bool = False,
     target: tuple[int, int] | None = None,
 ) -> AmplitudeEnvelope:
     """Compute a band amplitude envelope of mono or (frame, channel) samples.
 
     Supply a frequency pair in Hz (inclusive), or None for all bins.
+    Set include_flatness to retain spectral flatness in dB on the same
+    grid and band (at least two bins) for filtering pulse candidates.
     Window and hop round independently to samples, ties to even.
     With a target (start, stop) in frames, use the surrounding samples
     as margins, extending the target grid by whole hops without padding.
@@ -82,6 +91,8 @@ def amplitude_envelope(
             'Install the pulse tools with pip install "soundlab[pulses]"'
         ) from exc
 
+    if not isinstance(include_flatness, bool):
+        raise TypeError("include_flatness must be a boolean")
     rate = _positive(samplerate, "samplerate")
     width = round(_positive(window_ms, "window_ms") * rate / 1000)
     hop = round(_positive(hop_ms, "hop_ms") * rate / 1000)
@@ -122,7 +133,13 @@ def amplitude_envelope(
         inband = (frequencies >= low) & (frequencies <= high)
         if not inband.any():
             raise ValueError("frequency band contains no bins")
-    values = np.sqrt(spg.psd[:, inband, :].sum(axis=spg.frequencyaxis))
+    power = spg.psd[:, inband, :]
+    values = np.sqrt(power.sum(axis=spg.frequencyaxis))
+    flatness = (
+        np.asarray(spectral_flatness(power, axis=spg.frequencyaxis))
+        if include_flatness
+        else None
+    )
     # Add offsets before division to keep target times identical on extension.
     centre = np.average(np.arange(width), weights=taper**2)
     starts = left - start + np.arange(len(values)) * hop
@@ -132,4 +149,6 @@ def amplitude_envelope(
     if width % 2 == 0:
         times[starts == -(width // 2)] = 0.0
         times[starts == length - width // 2] = length / rate
-    return AmplitudeEnvelope(times, values, rate, width, hop, fft, band, length / rate)
+    return AmplitudeEnvelope(
+        times, values, rate, width, hop, fft, band, length / rate, flatness
+    )

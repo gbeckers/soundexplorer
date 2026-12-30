@@ -126,3 +126,84 @@ def test_missing_left_margin_is_not_padded():
     np.testing.assert_allclose(
         detect_pulses(env).times[0], [0.1, 0.2, 0.294], atol=0.001
     )
+
+
+def test_flatness_precedes_spacing_and_is_cached():
+    x = bursts([100])
+    x[1000] = 3  # a weaker but broadband impulse at 125 ms
+    a = Analysis(ArraySound(np.column_stack([x, x * 0]), samplerate=FS))
+    np.testing.assert_allclose(a.pulses.times[0], [0.1], atol=0.001)
+    assert a.pulses.envelope.flatness_db is None
+    filtered = a.get_pulses(min_flatness_db=-12)
+    np.testing.assert_allclose(filtered.times[0], [0.125], atol=0.001)
+    assert filtered.candidates[1] == ()
+    tone, impulse = filtered.candidates[0]
+    assert tone.status == "flatness" and tone.flatness_db < -12
+    assert impulse.status == "accepted" and impulse.flatness_db > -1
+    assert tone.prominence > impulse.prominence >= 0.3
+    relaxed = a.get_pulses(min_flatness_db=tone.flatness_db)
+    assert relaxed.envelope is filtered.envelope
+    assert [c.status for c in relaxed.candidates[0]] == ["accepted", "spacing"]
+    assert not filtered.envelope.flatness_db.flags.writeable
+
+
+def test_flatness_uses_inclusive_band_and_same_periodic_hann():
+    x = np.random.default_rng(42).normal(size=120)
+    env = amplitude_envelope(x, FS, band=(250, 1500), include_flatness=True)
+    power = abs(np.fft.rfft(x * np.hanning(121)[:-1], n=128)[4:25]) ** 2
+    expected = 10 * np.log10(np.exp(np.log(power).mean()) / power.mean())
+    np.testing.assert_allclose(env.flatness_db, [[expected]])
+
+
+def test_filtered_peaks_respect_margins_and_silence():
+    x = np.zeros(2720)
+    x[[64, 176, 2560]] = [20, 1, 1]
+    env = amplitude_envelope(
+        x, FS, window_ms=16, target=(160, 2560), include_flatness=True
+    )
+    result = detect_pulses(env, min_flatness_db=-12)
+    np.testing.assert_allclose(result.times[0], [0.002])
+    assert len(result.candidates[0]) == 1
+    assert np.isnan(env.flatness_db[100, 0])
+
+
+def test_flatness_validation():
+    plain = amplitude_envelope(bursts([50]), FS)
+    for invalid in [True, np.inf, np.nan, 0.1]:
+        with pytest.raises(ValueError, match="min_flatness_db"):
+            detect_pulses(plain, min_flatness_db=invalid)
+    with pytest.raises(ValueError, match="include_flatness"):
+        detect_pulses(plain, min_flatness_db=-10)
+    with pytest.raises(ValueError, match="two bins"):
+        amplitude_envelope(bursts([50]), FS, band=(490, 510), include_flatness=True)
+
+
+def test_beating_of_two_tones_is_rejected():
+    t = np.arange(2400) / FS
+    x = np.cos(2 * np.pi * 500 * t) + np.cos(2 * np.pi * 516 * t)
+    a = Analysis(ArraySound(x, samplerate=FS))
+    assert len(a.pulses.times[0]) >= 4
+    filtered = a.get_pulses(min_flatness_db=-12)
+    assert not len(filtered.times[0])
+    assert len(filtered.candidates[0]) >= 4
+    assert all(c.status == "flatness" for c in filtered.candidates[0])
+
+
+def test_broadband_burst_on_fm_harmonics_with_echo():
+    fs = 16000
+    t = np.arange(fs) / fs
+    # 400 Hz with 6 Hz modulation and 12 Hz peak deviation.
+    phase = 2 * np.pi * 400 * t + 2 * np.sin(2 * np.pi * 6 * t)
+    dry = sum(np.sin(k * phase) / k for k in range(1, 6))
+    x = dry.copy()
+    x[300:] += 0.9 * dry[:-300]
+    x[8000 - 96 : 8000 + 96] += (
+        np.random.default_rng(42).normal(size=192) * np.hanning(192) * 2
+    )
+    analysis = Analysis(ArraySound(x, samplerate=fs))
+    plain = analysis.get_pulses(band=(250, 4000), prominence=0.1)
+    filtered = analysis.get_pulses(
+        band=(250, 4000), prominence=0.1, min_flatness_db=-12
+    )
+    assert len(plain.times[0]) > 5
+    np.testing.assert_allclose(filtered.times[0], [0.5], atol=0.002)

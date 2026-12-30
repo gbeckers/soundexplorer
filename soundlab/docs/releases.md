@@ -4,6 +4,8 @@ See [Installing](installing.md) for setup instructions.
 
 ## Unreleased
 
+- Optionally filter [pulse candidates](pulses.md#distinguish-broadband-pulses-from-beating-tones) by spectral flatness and inspect each decision.
+
 - Inspect [amplitude envelopes and pulses](pulses.md) in Python. The new
   `pulses` extra includes SciPy. Recorded margins are optional.
 
