@@ -68,6 +68,8 @@ _GRAB, _HANDLE = 5, 7
 # A new view replaces the stretched old one once its first round is done, or
 # after this many seconds if the disk is slow.
 _PATIENCE = 0.3
+# Minimum seconds between intermediate pictures. Keep polling for completion.
+_REDRAW_INTERVAL = 0.15
 _TIME_STEPS = (
     (0.000001, 0.000002, 0.000005, 0.00001, 0.00002, 0.00005, 0.0001, 0.0002, 0.0005)
     + (0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5)
@@ -228,6 +230,7 @@ class SpectrogramView(QWidget):
         self._pictures: dict[int, _Picture] = {}  # by channel
         self._shown_version: int | None = None
         self._scan_began = 0.0
+        self._last_render = 0.0
         self._drag: tuple[float, float, float] | None = None
         # Where the left button was pressed, while it is.
         self._pressed_at: tuple[float, float] | None = None
@@ -527,14 +530,12 @@ class SpectrogramView(QWidget):
             self._overview_failed(RuntimeError(self._worker.error))
             return
         status = self.scan.status()
-        ready = (
-            status.done
-            or status.ready
-            or time.monotonic() - self._scan_began > _PATIENCE
-        )
+        now = time.monotonic()
+        ready = status.ready or now - self._scan_began > _PATIENCE
+        due = self._shown_version is None or now - self._last_render >= _REDRAW_INTERVAL
         if status.done:
             self._poll.stop()
-        if ready and self._shown_version != status.version:
+        if (status.done or (ready and due)) and self._shown_version != status.version:
             self._render()
         else:
             # Progress can change without a new picture.
@@ -544,6 +545,7 @@ class SpectrogramView(QWidget):
         scan, request = self.scan, self.overview_request
         if scan is None or request is None or self._overview_error:
             return
+        started = time.monotonic()
         status = scan.status()
         try:
             result = scan.result()
@@ -565,6 +567,7 @@ class SpectrogramView(QWidget):
             self._overview_failed(e)
             return
         self._pictures = pictures
+        self._last_render = started
         self._shown_version = status.version
         self.update()
         self.changed.emit()

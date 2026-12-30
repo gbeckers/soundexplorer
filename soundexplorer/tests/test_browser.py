@@ -2376,6 +2376,54 @@ def test_pointer_in_gap_within_a_populated_column(app, make_wav):
             panel.release()
 
 
+def test_only_intermediate_overview_pictures_are_throttled(app, wav):
+    from soundexplorer.overview import OverviewStatus
+
+    class Preview(_ConstantOverview):
+        version = 1
+
+        def run(self, stop):
+            return True
+
+        def status(self):
+            return OverviewStatus(
+                self.version, True, self.version == 4, self.version / 4, sampled=True
+            )
+
+        def result(self):
+            return self._make_picture()
+
+    panel = BrowserPanel(overview_provider=Preview)
+    view = panel.view
+    try:
+        with patch("soundexplorer._view.time") as clock:
+            clock.monotonic.return_value = 10.0
+            assert panel.open(wav)
+            view._refresh()
+            first = view._picture
+            assert first is not None
+
+            clock.monotonic.return_value = 10.03
+            view.scan.version = 2
+            view._refresh()
+            assert view._picture is first
+
+            clock.monotonic.return_value = 10.16
+            view.scan.version = 3
+            view._refresh()
+            assert view._shown_version == 3 and view._picture is not first
+
+            view.scan.version = 4
+            view._refresh()
+            assert view._shown_version == 4 and not view._poll.isActive()
+
+            view.set_view(12000, 48000)
+            view._refresh()
+            assert view._shown_version == 1
+    finally:
+        panel.release()
+
+
 def test_progress_and_level_guides_exclude_provisional_pixels(app, wav):
     from soundexplorer._render import _NO_WINDOW, _PENDING
     from soundexplorer.overview import OverviewStatus
