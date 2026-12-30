@@ -119,6 +119,12 @@ def _nice_step(least: float) -> float:
     return next(m * power for m in (1, 2, 5, 10) if m * power >= least)
 
 
+class _Guide(NamedTuple):
+    y: float
+    box: QRectF
+    text: str
+
+
 class _Sample(NamedTuple):
     frame: int
     value: float
@@ -1299,22 +1305,10 @@ class SpectrogramView(QWidget):
         """What a channel says its samples stand for; see :class:`_Calibration`."""
         return _calibration(self.sound, channel)
 
-    def _guides(self) -> tuple[float, float, int, QRectF, str] | None:
-        """Where the guides cross: x, y, lane, and the box and text beside it.
-
-        ``None`` if the pointer is not in a spectrogram.
-        """
-        x, y = self._pointer_x, self._pointer_y
-        if not self.settings.guides or x is None or y is None or self.sound is None:
-            return None
-        lane = self._lane_at(y)
-        plot = self._plot_rect(lane)
-        if not plot.contains(x, y) or self.stop <= self.start:
-            return None
-        frequency = self._frequency_at(y, lane)
+    def _guide_text(self, frame: float, frequency: float, channel: int) -> str:
+        """Format the displayed level using this channel's reference."""
         text = f"{frequency / 1000:.2f} kHz"
-        channel = self.channels[lane]
-        level, reason = self._level_readout(self.frame_at(x), frequency, channel)
+        level, reason = self._level_readout(frame, frequency, channel)
         calibration = self.calibration(channel)
         if level is not None and calibration is not None:
             text += f" · {level + calibration.offset:.1f} dB re {calibration.reference}"
@@ -1322,13 +1316,37 @@ class SpectrogramView(QWidget):
             text += f" · {level:.1f} dB"
         elif reason:
             text += f" · {reason}"
+        return text
+
+    def _guides(self) -> list[_Guide]:
+        """One crossing per visible channel when pointing at a spectrogram."""
+        x, y = self._pointer_x, self._pointer_y
+        if not self.settings.guides or x is None or y is None or self.sound is None:
+            return []
+        lanes = self._lanes()
+        source = lanes[self._lane_at(y)][1]
+        if not source.contains(x, y) or self.stop <= self.start:
+            return []
+
+        # Rounding lane boundaries can give adjacent plots different heights.
+        share = (source.bottom() - y) / source.height()
+        frequency = self.low + share * (self.high - self.low)
+        frame = self.frame_at(x)
         metrics = self.fontMetrics()
-        width = metrics.horizontalAdvance(text) + 10
         height = metrics.height() + 4
-        # Right above the crossing, or where there is room for it.
-        left = x + 8 if x + 8 + width <= plot.right() else x - 8 - width
-        top = y - 8 - height if y - 8 - height >= plot.top() else y + 8
-        return x, y, lane, QRectF(left, top, width, height), text
+        guides = []
+        for channel, (_, plot) in zip(self.channels, lanes, strict=True):
+            at_y = plot.bottom() - share * plot.height()
+            text = self._guide_text(frame, frequency, channel)
+            width = metrics.horizontalAdvance(text) + 10
+            # Prefer the upper right of the crossing, keeping labels in their lane.
+            left = x + 8 if x + 8 + width <= plot.right() else x - 8 - width
+            top = at_y - 8 - height
+            if top < plot.top():
+                top = min(at_y + 8, plot.bottom() - height)
+            box = QRectF(max(plot.left(), left), max(plot.top(), top), width, height)
+            guides.append(_Guide(at_y, box, text))
+        return guides
 
     def _paint_guides(
         self,
@@ -1341,11 +1359,11 @@ class SpectrogramView(QWidget):
             return
         lane = self._lane_at(y)
         sample = self._sample_at(x, y, lane)
-        found = self._guides()
+        guides = self._guides()
         line = QColor(colormap.ink)
         line.setAlpha(140)
         if self.settings.guides:
-            if found is None and not lanes[lane][0].contains(x, y):
+            if not guides and not lanes[lane][0].contains(x, y):
                 return
             at = round(sample.point.x() if isinstance(sample, _Sample) else x)
             # Keep the guide visible on bright tones as well as the background.
@@ -1367,18 +1385,17 @@ class SpectrogramView(QWidget):
             painter.setBrush(_HAND)
             painter.drawEllipse(sample.point, 4, 4)
             painter.restore()
-        if found is None:
+        if not guides:
             return
-        x, y, lane, box, text = found
-        plot = lanes[lane][1]
-        painter.fillRect(QRectF(plot.left(), round(y), plot.width(), 1), line)
         backdrop = QColor.fromRgb(int(colormap.colors[0]))
         backdrop.setAlpha(190)
-        painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(backdrop)
-        painter.drawRoundedRect(box, 3, 3)
-        painter.setPen(colormap.ink)
-        painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+        for (_, plot), guide in zip(lanes, guides, strict=True):
+            painter.fillRect(QRectF(plot.left(), round(guide.y), plot.width(), 1), line)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawRoundedRect(guide.box, 3, 3)
+            painter.setPen(colormap.ink)
+            painter.drawText(guide.box, Qt.AlignmentFlag.AlignCenter, guide.text)
 
     def _paint_name(
         self, painter: QPainter, plot: QRectF, channel: int, colormap: _Colormap
@@ -2030,11 +2047,9 @@ class SpectrogramView(QWidget):
         sample = self._sample_at(x, y, self._lane_at(y))
         if isinstance(sample, _Sample):
             self.update(round(sample.point.x()) - 6, 0, 13, self.height())
-        found = self._guides()
-        if found is not None:
-            _, at_y, _, box, _ = found
-            self.update(0, int(at_y) - 2, self.width(), 5)
-            self.update(box.toAlignedRect().adjusted(-2, -2, 2, 2))
+        for guide in self._guides():
+            self.update(0, int(guide.y) - 2, self.width(), 5)
+            self.update(guide.box.toAlignedRect().adjusted(-2, -2, 2, 2))
 
     def _point_line(self, x: float | None, y: float | None = None) -> None:
         """Invalidate both the old and new positions, including any snapped dot."""

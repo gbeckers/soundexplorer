@@ -137,7 +137,7 @@ class ViewSettings:
     #: Whether its times and frequencies are written at the selection.
     selection_labels: bool = True
     #: Whether to follow time across waveforms and spectrograms and show
-    #: the frequency and level under the pointer in a spectrogram.
+    #: each visible channel’s level at the same time and frequency.
     guides: bool = False
     #: Whether the annotations of the recording are drawn in the spectrogram.
     annotations: bool = True

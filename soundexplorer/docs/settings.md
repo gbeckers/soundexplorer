@@ -70,8 +70,10 @@ of a [selection](selection.md).
 - **Pointer guides**: the vertical line follows time through every
   oscillogram and spectrogram. When you [inspect individual samples](browser.md#inspecting-individual-samples)
   over a waveform, it snaps to the nearest visible sample. Over a
-  spectrogram the lines cross at the pointer and show the frequency and
-  level in that channel, for example `3.42 kHz · -41.7 dB`.
+  spectrogram, the horizontal line marks the same frequency in every
+  visible channel. Each label shows that frequency and the channel's own
+  level, for example `3.42 kHz · -41.7 dB`. Check the reference units
+  before comparing [calibrated channels](#calibrated-channels).
 
 ![Guides at the pointer](images/browser-guides.png)
 

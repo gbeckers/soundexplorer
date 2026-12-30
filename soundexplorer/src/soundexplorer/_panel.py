@@ -1157,13 +1157,12 @@ class BrowserPanel(QStackedWidget):
         self.guides.setToolTip(
             "Follow time across all waveforms and spectrograms. At close zoom, "
             "point at a waveform to snap the guide to the nearest sample.\n"
-            "In the spectrogram, show the frequency and level. The level is "
-            "that of the pixel under the pointer, in decibels relative to a "
-            "sine as large as the recording can hold:\nthe mean or the "
-            "highest, as set above, of what was read for that pixel.\n"
-            "For a channel whose sidecar gives it a scale and a unit it is the "
-            "level of what was measured:\nrelative to 20 µPa if the unit is "
-            "Pa, and to 1 of the unit otherwise."
+            "Point at a spectrogram to compare levels at the same time and "
+            "frequency in all visible channels. Each label shows the mean or "
+            "highest level for that pixel, as set above.\n"
+            "Levels are in decibels relative to a full-scale sine. For channels "
+            "with a scale and unit, the reference is 20 µPa for Pa and 1 of "
+            "the unit otherwise."
         )
         self.scale_bar = QCheckBox("Scale bar")
         self.scale_bar.setToolTip(

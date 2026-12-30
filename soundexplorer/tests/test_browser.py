@@ -1231,15 +1231,15 @@ def test_guides_say_frequency_and_level_at_the_pointer(window, app):
     x, y = view._x_of(48128), view._y_of(3000)
     assert not view.settings.guides
     move_pointer(view, x, y)
-    assert view._guides() is None
+    assert not view._guides()
     without = window.grab().toImage()
 
     panel.guides.setChecked(True)
     assert view.settings.guides
     # The left channel is a sine of 3 kHz at 16000 of 32768.
     tone = 20 * np.log10(16000 / 32768)
-    at_x, at_y, lane, box, text = view._guides()
-    assert (at_x, at_y, lane) == (x, y, 0)
+    ((at_y, box, text),) = view._guides()
+    assert at_y == pytest.approx(y)
     assert text == f"3.00 kHz · {tone:.1f} dB" == "3.00 kHz · -6.2 dB"
     assert plot.contains(box)
     assert view.level_at(48128, 3000, 0) == pytest.approx(tone, abs=0.05)
@@ -1251,26 +1251,43 @@ def test_guides_say_frequency_and_level_at_the_pointer(window, app):
 
     # Near the right and the top there is still room for what is written.
     move_pointer(view, plot.right() - 2, plot.top() + 2)
-    assert plot.contains(view._guides()[3])
+    assert plot.contains(view._guides()[0].box)
     # The frequency label only appears over the spectrogram.
     move_pointer(view, x, view._wave_rect().center().y())
-    assert view._guides() is None
+    assert not view._guides()
     move_pointer(view, x, y)
     view.leaveEvent(None)
-    assert view._guides() is None
+    assert not view._guides()
 
 
-def test_guides_go_through_all_channels_and_measure_the_one_pointed_in(window, app):
+def test_guides_compare_both_channels_at_the_same_time_and_frequency(window, app):
     panel, view = window.panel, window.panel.view
-    panel.show_channels([0, 1])
-    assert view.finish()
     panel.guides.setChecked(True)
     x = view._x_of(48128)
-    move_pointer(view, x, view._y_of(12000, 1))  # the right channel: 12 kHz
-    _, _, lane, _, text = view._guides()
-    assert lane == 1 and text == "12.00 kHz · -6.2 dB"
+    move_pointer(view, x, view._y_of(12000, 1))
+    left, right = view._guides()
+    assert right.text == "12.00 kHz · -6.2 dB"
+    assert left.text.startswith("12.00 kHz · ")
+    assert float(left.text.split(" · ")[1].removesuffix(" dB")) < -60
+    for lane, guide in enumerate((left, right)):
+        assert guide.y == pytest.approx(view._y_of(12000, lane))
+        assert view._plot_rect(lane).contains(guide.box)
+
+    # Moving to the other lane at the same frequency preserves both readings.
     move_pointer(view, x, view._y_of(12000, 0))
-    assert float(view._guides()[4].split(" · ")[1].removesuffix(" dB")) < -60
+    assert view._guides() == [left, right]
+    with patch.object(view, "update") as update:
+        move_pointer(view, x, view._wave_rect(0).center().y())
+        assert not view._guides()
+        for guide in (left, right):
+            update.assert_any_call(0, int(guide.y) - 2, view.width(), 5)
+            update.assert_any_call(guide.box.toAlignedRect().adjusted(-2, -2, 2, 2))
+
+    panel.show_channels([1])
+    assert view.finish()
+    move_pointer(view, x, view._y_of(12000))
+    (only,) = view._guides()
+    assert only.text == right.text
 
 
 def test_guides_give_a_calibrated_level_for_a_channel_with_scale_and_unit(app, wav):
@@ -1294,12 +1311,14 @@ def test_guides_give_a_calibrated_level_for_a_channel_with_scale_and_unit(app, w
     )
     x = view._x_of(48128)
     move_pointer(view, x, view._y_of(3000, 0))
-    assert view._guides()[4] == f"3.00 kHz · {spl:.1f} dB re 20 µPa"
-    assert view._guides()[4] == "3.00 kHz · 90.8 dB re 20 µPa"
+    assert view._guides()[0].text == f"3.00 kHz · {spl:.1f} dB re 20 µPa"
+    assert view._guides()[0].text == "3.00 kHz · 90.8 dB re 20 µPa"
     # The channel that says nothing is relative to full scale, as before.
     assert view.calibration(1) is None
     move_pointer(view, x, view._y_of(12000, 1))
-    assert view._guides()[4] == "12.00 kHz · -6.2 dB"
+    left, right = view._guides()
+    assert left.text.endswith("dB re 20 µPa")
+    assert right.text == "12.00 kHz · -6.2 dB"
     window.close()
 
 
@@ -2469,7 +2488,7 @@ def test_progress_and_level_guides_exclude_provisional_pixels(app, wav):
             x = view._plot_rect().left() + column + 0.5
             assert view.level_at(view.frame_at(x), 3000, 0) is None
             move_pointer(view, x, view._y_of(3000))
-            assert view._guides()[-1] == f"3.00 kHz · {reason}"
+            assert [g.text for g in view._guides()] == [f"3.00 kHz · {reason}"] * 2
         assert view.level_at(48000, 3000, 0) == pytest.approx(-20)
         view.set_view(24000, 72000)
         assert view.level_at(48000, 3000, 0) is None
@@ -2938,5 +2957,6 @@ def test_time_guide_tracks_both_channels_and_snaps_only_over_wave(app):
             for wave, plot in view._lanes():
                 assert changed(round(x + 3), wave.top() + 8)
                 assert not changed(round(x), wave.top() + 8)
+                assert changed(plot.left() + 12, round(plot.center().y()))
     finally:
         panel.release()

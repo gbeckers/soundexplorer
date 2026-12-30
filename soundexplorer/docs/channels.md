@@ -19,7 +19,9 @@ With several channels shown:
   oscillogram, so that a sound that is louder in one channel looks louder
   there.
 - A thin vertical line follows the pointer through all channels, to compare
-  when something happens in each.
+  when something happens in each. Enable **Settings ▸ Pointer guides**
+  and point at a spectrogram to compare levels at the same time and
+  frequency across all visible channels.
 - A selection is the same in all channels. You can make it or change it in any
   of them.
 - The details of the selection have one line of measurements for each channel,
