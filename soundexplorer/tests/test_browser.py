@@ -153,6 +153,12 @@ def test_settings_sections_fold_independently(window, app, tmp_path):
     panel.settings_action.setChecked(True)
     app.processEvents()
     spec, colours, playing, extra = panel._sections.values()
+    assert {key: section.button.text() for key, section in panel._sections.items()} == {
+        "spectrogram": "Spectrogram",
+        "colours": "Colour scale",
+        "playing": "Playback",
+        "also_show": "Overlays",
+    }
     assert panel.window_duration.isVisible() and panel.db_range.isVisible()
     assert not panel.play_gain.isVisible() and not panel.guides.isVisible()
     before = panel.view.settings
@@ -185,6 +191,22 @@ def test_settings_sections_fold_independently(window, app, tmp_path):
         False,
     ]
     other.close()
+
+
+def test_compact_settings_fit_calibrated_levels(calibrated, app):
+    panel = calibrated.panel
+    panel.settings_action.setChecked(True)
+    app.processEvents()
+    width = panel.settings_panel.width()
+    panel.auto_levels.setCurrentIndex(panel.auto_levels.findData(False))
+    app.processEvents()
+    assert panel.settings_panel.width() == width
+    assert panel.settings_panel.horizontalScrollBar().maximum() == 0
+    for spin in (panel.db_high_calibrated, panel.db_low_calibrated):
+        label = panel._levels_form.labelForField(spin)
+        assert label.isVisible() and "\n" in label.text()
+        assert label.height() >= label.sizeHint().height()
+        assert spin.width() >= spin.minimumSizeHint().width()
 
 
 def test_section_preferences_are_separate_from_view_settings(window, tmp_path):

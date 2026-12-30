@@ -7,8 +7,8 @@ Click any heading to fold or unfold that section. You can also press Tab to
 focus a heading and Space to toggle it. Folding hides the controls and leaves
 their values in effect.
 
-Initially **Spectrogram** and **Colours** are open. Click **Playing** for
-playback options or **Also show** for overlays and selection details. The
+Initially **Spectrogram** and **Colour scale** are open. Click **Playback** for
+listening options or **Overlays** for guides, labels and selection details. The
 browser remembers which sections you leave open between sessions. If the
 controls still extend below the window, scroll within the panel.
 
@@ -39,7 +39,7 @@ duration if a limit applies. It keeps your requested duration for the
 next recording. Changing the window also affects the spectral measurements
 of a [selection](selection.md).
 
-## Colours
+## Colour scale
 
 - **Colormap**: the colours used.
 - **Levels**: with **Follow the view**, the highest colour is the highest
@@ -59,7 +59,7 @@ of a [selection](selection.md).
 - **Stereo**: play two of the channels shown, left and right; see
   [Stereo](channels.md#stereo).
 
-## Also show
+## Overlays
 
 - **Scale bar**: the bar of a round duration in the top-left corner of the
   spectrogram.

@@ -1198,7 +1198,7 @@ class BrowserPanel(QStackedWidget):
             ),
             (
                 "colours",
-                "Colours",
+                "Colour scale",
                 True,
                 (
                     ("Colormap", self.colormap),
@@ -1206,13 +1206,13 @@ class BrowserPanel(QStackedWidget):
                     ("Range", self.db_range),
                     ("Highest", self.db_high),
                     ("Lowest", self.db_low),
-                    ("Highest, calibrated", self.db_high_calibrated),
-                    ("Lowest, calibrated", self.db_low_calibrated),
+                    ("Highest,\ncalibrated", self.db_high_calibrated),
+                    ("Lowest,\ncalibrated", self.db_low_calibrated),
                 ),
             ),
             (
                 "playing",
-                "Playing",
+                "Playback",
                 False,
                 (
                     ("Speed", self.play_speed),
@@ -1223,7 +1223,7 @@ class BrowserPanel(QStackedWidget):
             ),
             (
                 "also_show",
-                "Also show",
+                "Overlays",
                 False,
                 (
                     (None, self.scale_bar),
@@ -1238,14 +1238,14 @@ class BrowserPanel(QStackedWidget):
             form = QFormLayout(box)
             form.setContentsMargins(6, 0, 4, 2)
             form.setVerticalSpacing(3)
-            if title == "Colours":
+            if key == "colours":
                 self._levels_form = form
             for label, widget in rows:
                 if label is None:
                     form.addRow(widget)
                 else:
                     form.addRow(label, widget)
-            if title == "Spectrogram" and self._host_overview:
+            if key == "spectrogram" and self._host_overview:
                 form.setRowVisible(self.overview, False)
             section = SettingsSection(title, box, expanded=expanded)
             self._sections[key] = section

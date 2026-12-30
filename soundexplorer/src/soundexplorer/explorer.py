@@ -250,7 +250,6 @@ class ExplorerWindow(QMainWindow):
         self.tree.setUniformRowHeights(True)
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         header = self.tree.header()
-        header.setStretchLastSection(True)
         for column in range(1, len(_COLUMNS) - 1):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         self.tree.setColumnWidth(0, 220)
@@ -350,8 +349,8 @@ class ExplorerWindow(QMainWindow):
         )
         self._new_recording_action.setToolTip(
             "Describe the selected audio files, and those in the selected "
-            "folders, as one recording.\nFiles that were recorded at the same "
-            "time become its channels; the others follow each other."
+            "folders, as one recording.\nCheck the proposed segments and "
+            "stacked channels in the Sidecar tab before saving."
         )
         sidecar_menu.setToolTipsVisible(True)
         sidecar_menu.addAction(self._new_recording_action)
@@ -551,8 +550,19 @@ class ExplorerWindow(QMainWindow):
 
     def _show_details(self, checked: bool) -> None:
         self._cancel_scan()
+        # In simple view give spare space to filenames, keeping Size compact.
+        header = self.tree.header()
+        if not checked:
+            self._detailed_name_width = self.tree.columnWidth(0)
+            header.setStretchLastSection(False)
+            header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        else:
+            header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+            self.tree.setColumnWidth(0, self._detailed_name_width)
         for column in range(2, len(_COLUMNS)):
             self.tree.setColumnHidden(column, not checked)
+        if checked:
+            header.setStretchLastSection(True)
         for path, item in self._files.items():
             if not item.text(1) or (checked and not item.text(2)):
                 self._pending[path] = None

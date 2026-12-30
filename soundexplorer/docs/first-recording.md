@@ -37,9 +37,9 @@ The draft describes how to read the files together. No audio is copied.
 For this night we know the recorder ran continuously and numbered the
 files in order, from `LS_50249.WAV` to `LS_50254.WAV`.
 
-1. Look for rows labelled **files stacked**. Matching times and lengths
-   can make consecutive files look like simultaneous microphones. Select
-   each incorrectly stacked row and choose **Unstack**.
+1. Check that each stereo file has its own row. If an older version of
+   `sound` grouped several files into a row labelled **files stacked**,
+   select that row and choose **Unstack**.
 2. Choose **Sort by name** and check the order. Under **Segments follow**
    choose **One directly after the other**. Leave individual **Start**
    and **Offset (frames)** cells empty.

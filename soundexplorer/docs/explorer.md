@@ -101,17 +101,18 @@ microphone. To describe such files as one recording:
 
 1. Select them in the list: click the first and Shift + click the last, or
    Ctrl + click one by one.
-2. Look at the **Sidecar** tab. The files are arranged already: files that were
-   recorded at the same time are stacked as channels of one segment, and the
-   segments follow each other in the order of their names.
+2. Look at the **Sidecar** tab. Check the proposed segments in filename
+   order and which files are stacked as channels within each segment.
 3. Change what is not right (see [Describing a recording](editor.md)), and
    save. The explorer proposes a name made of the first and the last file, such
    as `LS_50249-LS_50254.sound.yaml`.
 
-Files count as recorded at the same time when they are in the same folder,
-start at the same moment, and have the same length and sample rate. Files that
-do not say when they started are never stacked; you can do that yourself with
-**Stack as channels** in the editor.
+The `sound` package proposes a separate segment for each multichannel file.
+Within a folder, mono files with the same known start time are stacked only
+if they all have the same frame count and sample rate. Files without a start
+time stay separate. Use **Stack as channels** for simultaneous recordings
+that the editor kept apart. Older versions of `sound` can also stack stereo
+files with repeated timestamps.
 
 ### Check the arrangement
 

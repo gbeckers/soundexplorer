@@ -24,7 +24,7 @@ in the **Annotate** menu. Open **Settings** (Ctrl+,) to find the annotation
 controls at the bottom of the panel. The heading changes with the task,
 for example **Song snapping** or **Syllable segmentation**.
 
-With folding sections in Sound Explorer, click **Spectrogram** and **Colours**
+With folding sections in Sound Explorer, click **Spectrogram** and **Colour scale**
 to make room for the annotation controls. **Advanced** opens within the
 annotation section. Assisted song review opens the section and brings it
 into view. Manual review hides it.

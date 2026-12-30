@@ -93,6 +93,32 @@ def test_simple_view_only_fetches_file_sizes(app, folder, monkeypatch):
         window.close()
 
 
+def test_simple_view_gives_extra_width_to_filenames(app, folder):
+    window = ExplorerWindow(folder / "day2")
+    try:
+        window.show()
+        window.finish_scan()
+        tree = window.tree
+        app.processEvents()
+        name, size = tree.columnWidth(0), tree.columnWidth(1)
+        window.centralWidget().setSizes([500, 1000])
+        app.processEvents()
+        assert tree.columnWidth(0) > name
+        assert tree.columnWidth(1) == size
+        assert tree.columnWidth(0) + size == tree.viewport().width()
+
+        window.details_action.setChecked(True)
+        window.finish_scan()
+        tree.setColumnWidth(0, 275)
+        window.details_action.setChecked(False)
+        app.processEvents()
+        assert tree.columnWidth(1) == size
+        window.details_action.setChecked(True)
+        assert tree.columnWidth(0) == 275
+    finally:
+        window.close()
+
+
 def test_details_prioritise_the_visible_rows(app, tmp_path, monkeypatch):
     for i in range(80):
         (tmp_path / f"rec{i}.wav").write_bytes(wav_bytes(ramp(10), 1000))
@@ -546,7 +572,7 @@ def test_the_browser_follows_a_sidecar_that_is_saved(app, folder):
 
 def test_first_recording_walkthrough(app, tmp_path):
     """Follow docs/first-recording.md with six pieces sharing a recorder timestamp."""
-    from sound import annotations_path, read_annotation_file
+    from sound import annotations_path, arrange_files, read_annotation_file
     from soundexplorer.explorer import _BROWSER_TAB
 
     originals = {}
@@ -563,8 +589,11 @@ def test_first_recording_walkthrough(app, tmp_path):
     window.tabs.setCurrentIndex(_EDITOR_TAB)
     select(window, *originals)
     editor = window.editor
-    assert [len(segment) for segment in editor.segments] == [5, 1]
-    editor.unstack([0])
+    assert editor.segments == arrange_files(list(originals))
+    # Older sound versions stack the five equal-length stereo files.
+    if [len(segment) for segment in editor.segments] == [5, 1]:
+        editor.unstack([0])
+    assert editor.segments == [[path] for path in originals]
     editor.sort_by_name()
     editor.start.setText("2013-09-02T16:47:13")
     editor.timezone.setCurrentText("America/Costa_Rica")
