@@ -22,10 +22,17 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QAction,
+    QCloseEvent,
+    QContextMenuEvent,
+    QKeyEvent,
+    QKeySequence,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QComboBox,
     QFileDialog,
     QFormLayout,
@@ -66,6 +73,7 @@ from sound import (
     strict_yaml_loader,
 )
 
+from ._coordinates import coordinate, coordinate_pair
 from ._qt import application
 from .inspector import InspectorWindow, is_sidecar
 
@@ -84,6 +92,57 @@ _COLUMNS = (
     "Time in file",
     "Offset (frames)",
 )
+
+
+class _CoordinateEdit(QLineEdit):
+    """Treat clipboard coordinates as complete values, including in the paste menu."""
+
+    pair_pasted = Signal(float, float)
+    invalid_paste = Signal(str)
+
+    def __init__(self, axis: str) -> None:
+        super().__init__()
+        self.axis = axis
+        self.setToolTip(
+            "Enter decimal degrees or degrees, minutes and seconds. Paste a pair to fill both fields."
+        )
+        self.editingFinished.connect(self._convert)
+
+    def _convert(self) -> None:
+        # Keep incomplete input visible for the editor's normal validation.
+        with contextlib.suppress(ValueError):
+            self.setText(str(coordinate(self.text(), self.axis)))
+
+    def paste(self) -> None:
+        text = QApplication.clipboard().text()
+        try:
+            value = coordinate(text, self.axis)
+        except ValueError as single_error:
+            try:
+                pair = coordinate_pair(text)
+            except ValueError as pair_error:
+                self.invalid_paste.emit(f"{single_error}. {pair_error}")
+            else:
+                self.pair_pasted.emit(*pair)
+        else:
+            self.setText(str(value))
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.matches(QKeySequence.StandardKey.Paste):
+            self.paste()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
+
+    def contextMenuEvent(self, event: QContextMenuEvent) -> None:
+        menu = self.createStandardContextMenu()
+        for action in menu.actions():
+            if action.objectName() == "edit-paste":
+                action.triggered.disconnect()
+                action.triggered.connect(self.paste)
+                break
+        menu.exec(event.globalPos())
+        menu.deleteLater()
 
 
 @dataclass
@@ -346,11 +405,26 @@ class EditorPanel(QWidget):
         location_form = QFormLayout(location)
         self._location: dict[str, QLineEdit] = {}
         for key in ("description", *_LOCATION_NUMBERS):
-            self._location[key] = QLineEdit()
+            if key in ("latitude", "longitude"):
+                angle = _CoordinateEdit(key)
+                angle.pair_pasted.connect(self._set_coordinates)
+                angle.invalid_paste.connect(self._coordinate_warning)
+                self._location[key] = angle
+            else:
+                self._location[key] = QLineEdit()
             unit = {"latitude": " (°N)", "longitude": " (°E)", "elevation": " (m)"}
             location_form.addRow(
                 f"{key.capitalize()}{unit.get(key, '')}:", self._location[key]
             )
+        self._paste_coordinates = QPushButton("Paste coordinates")
+        self._paste_coordinates.clicked.connect(self._paste_pair)
+        location_form.addRow("", self._paste_coordinates)
+        self._coordinate_error = QLabel()
+        self._coordinate_error.setWordWrap(True)
+        self._coordinate_error.hide()
+        location_form.addRow(self._coordinate_error)
+        for key in ("latitude", "longitude"):
+            self._location[key].textChanged.connect(self._coordinate_error.hide)
         form.addRow(location)
         for edit in (*self._metadata.values(), *self._location.values()):
             edit.textChanged.connect(self._changed)
@@ -720,6 +794,28 @@ class EditorPanel(QWidget):
             for i, (name, scale, unit) in enumerate(rows)
         )
 
+    def _coordinate_warning(self, message: str) -> None:
+        self._coordinate_error.setText(f"⚠ {message}")
+        self._coordinate_error.show()
+
+    def _paste_pair(self) -> None:
+        try:
+            pair = coordinate_pair(QApplication.clipboard().text())
+        except ValueError as exc:
+            self._coordinate_warning(str(exc))
+        else:
+            self._set_coordinates(*pair)
+
+    def _set_coordinates(self, latitude: float, longitude: float) -> None:
+        self._coordinate_error.hide()
+        lat, lon = self._location["latitude"], self._location["longitude"]
+        values = str(latitude), str(longitude)
+        if (lat.text(), lon.text()) != values:
+            with QSignalBlocker(lat), QSignalBlocker(lon):
+                lat.setText(values[0])
+                lon.setText(values[1])
+            self._changed()
+
     def _descriptive_metadata(self) -> dict[str, Any]:
         metadata: dict[str, Any] = {}
         for key in _TEXT_METADATA:
@@ -738,9 +834,12 @@ class EditorPanel(QWidget):
         if text := self._location["description"].text().strip():
             location["description"] = text
         for key in _LOCATION_NUMBERS:
-            value = self._number(f"Location {key}", self._location[key].text())
-            if value is not None:
-                location[key] = value
+            if text := self._location[key].text().strip():
+                location[key] = (
+                    self._number("Location elevation", text)
+                    if key == "elevation"
+                    else coordinate(text, key)
+                )
         if location:
             metadata["location"] = location
         return metadata
@@ -914,9 +1013,14 @@ class EditorPanel(QWidget):
         )
         self.notes.setPlainText(metadata.get("notes", ""))
         location = metadata.get("location", {})
+        self._coordinate_error.hide()
         for key, edit in self._location.items():
             value = location.get(key, "")
-            edit.setText(value if isinstance(value, str) else f"{value:g}")
+            edit.setText(
+                str(value)
+                if key != "elevation" or isinstance(value, str)
+                else f"{value:g}"
+            )
         if sidecar.usermetadata:
             self.usermetadata.setPlainText(format_sidecar_yaml(sidecar.usermetadata))
         else:

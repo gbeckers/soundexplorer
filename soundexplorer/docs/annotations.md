@@ -24,6 +24,23 @@ Ctrl+Shift+Z redoes it.
 Points and intervals created in the browser apply to all channels.
 A marker assigned to one channel by another program appears only in that channel.
 
+## Import Olympus index marks
+
+Open the WAV file or recording sidecar and choose **File ▸ Import Olympus
+index marks…**. This command requires a version of `sound` with
+`sound.olympus`. Review the destination and choose **Show Details** to
+check each mark before saving. One **Undo** removes the whole import.
+
+The browser converts each mark's milliseconds to the nearest frame using
+the file's original sample rate, then adds the segment's frame offset.
+It assumes positions are local to each file. Check this convention before
+importing marks from split recordings. For stacked files, open the individual
+files instead. A position beyond the end of its file stops the import.
+
+Each point keeps the recorder model, source filename, embedded file number,
+index slot, original milliseconds and segment offset in its `olympus`
+extension. Importing again skips matching entries even after a label edit.
+
 ## Where annotations are saved
 
 The browser saves each edit immediately beside the source you opened.

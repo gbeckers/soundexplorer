@@ -173,7 +173,7 @@ def test_fields_become_a_sidecar(app, files):
         (lambda w: w.panel.timezone.setCurrentText("Mars/Olympus"), "unknown timezone"),
         (lambda w: w.panel.fill.setText("zero"), "Fill value must be a number"),
         (lambda w: w.panel.channels.item(0, 1).setText("x"), "Scale of channel 0"),
-        (lambda w: w.panel._location["latitude"].setText("N52"), "Location latitude"),
+        (lambda w: w.panel._location["latitude"].setText("E52"), "Location latitude"),
         (lambda w: w.panel.usermetadata.setPlainText("a: [1"), "not valid YAML"),
         (
             lambda w: w.panel.usermetadata.setPlainText("just text"),
@@ -329,3 +329,66 @@ def test_sequence_offsets_survive_editing(app, files, tmp_path):
     assert saved.kind == "sequence" and saved.nframes == 2500
     assert [s.offset for s in saved.segments] == [0, 1400]
     window.close()
+
+
+def test_location_pair_paste_and_precision(app, files, tmp_path):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QKeyEvent, QKeySequence
+
+    window = EditorWindow()
+    panel = window.panel
+    panel.add_files(files[:1])
+    fields = panel._location
+    fields["description"].setText("Costa Rica")
+    fields["elevation"].setText("123.5")
+    for key in ("latitude", "longitude"):
+        fields[key].setText("42")
+        app.clipboard().setText("""9°56'43.35"N 83°41'27.25"W""")
+        shortcut = QKeySequence(QKeySequence.StandardKey.Paste)[0]
+        fields[key].keyPressEvent(
+            QKeyEvent(
+                QEvent.Type.KeyPress, shortcut.key(), shortcut.keyboardModifiers()
+            )
+        )
+        assert fields["latitude"].text() == "9.945375"
+        assert fields["longitude"].text() == "-83.69090277777778"
+    path = tmp_path / "field.sound.yaml"
+    assert panel.save_as(path)
+    expected = {
+        "latitude": 9.945375,
+        "longitude": -83.69090277777778,
+        "description": "Costa Rica",
+        "elevation": 123.5,
+    }
+    assert load_sidecar(path).metadata["location"] == expected
+    reopened = EditorWindow(path)
+    reopened.panel.notes.setPlainText("New note")
+    assert reopened.panel.save()
+    assert load_sidecar(path).metadata["location"] == expected
+
+
+def test_location_clipboard_validation(app, files):
+    window = EditorWindow()
+    panel = window.panel
+    panel.add_files(files[:1])
+    lat = panel._location["latitude"]
+    lon = panel._location["longitude"]
+    app.clipboard().setText("W 83,5; N 9,5")
+    panel._paste_coordinates.click()
+    assert (lat.text(), lon.text()) == ("9.5", "-83.5")
+    for paste in (lat.paste, lon.paste, panel._paste_coordinates.click):
+        app.clipboard().setText("42.5, 181")
+        paste()
+        assert not panel._coordinate_error.isHidden()
+        assert (lat.text(), lon.text()) == ("9.5", "-83.5")
+    app.clipboard().setText("W 84°30′")
+    lon.paste()
+    assert panel._coordinate_error.isHidden()
+    assert (lat.text(), lon.text()) == ("9.5", "-84.5")
+    lat.setText("0°15′S")
+    assert panel.sidecar().metadata["location"]["latitude"] == -0.25
+    lat.editingFinished.emit()
+    assert lat.text() == "-0.25"
+    lat.setText("9°60′N")
+    assert not panel.check()
+    assert "below 60" in panel.result.text()

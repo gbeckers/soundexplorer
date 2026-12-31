@@ -169,6 +169,7 @@ class BrowserWindow(QMainWindow):
         file_menu.addAction(self.panel.save_reference_action)
         file_menu.addAction(self.panel.save_action)
         file_menu.addAction(self.panel.annotate_action)
+        file_menu.addAction(self.panel.olympus_action)
         file_menu.addAction(self.panel.raven_action)
         file_menu.addSeparator()
         file_menu.addAction(action("&Quit", self.close, QKeySequence.StandardKey.Quit))
@@ -211,6 +212,7 @@ class BrowserWindow(QMainWindow):
         #: The menu of annotating; a tool puts its own actions in it too.
         self.annotate_menu = self.menuBar().addMenu("&Annotate")
         self.annotate_menu.addAction(self.panel.annotate_action)
+        self.annotate_menu.addAction(self.panel.olympus_action)
         self.annotate_menu.addAction(self.panel.raven_action)
         self.annotate_menu.addSeparator()
         self.annotate_menu.addAction(self.panel.undo_action)

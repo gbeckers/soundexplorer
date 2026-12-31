@@ -74,6 +74,7 @@ from sound import (
     open_sound,
 )
 
+from . import _olympus
 from ._qt import application
 from ._reference import TITLE, ReferenceSound
 from .browser import BrowserPanel, browse
@@ -318,6 +319,7 @@ class ExplorerWindow(QMainWindow):
         file_menu.addAction(self._reload_action)
         file_menu.addAction(self.browser.save_action)
         file_menu.addAction(self.browser.annotate_action)
+        file_menu.addAction(self.browser.olympus_action)
         file_menu.addAction(self.browser.raven_action)
         file_menu.addSeparator()
         file_menu.addAction(action("&Quit", self.close, QKeySequence.StandardKey.Quit))
@@ -354,6 +356,11 @@ class ExplorerWindow(QMainWindow):
         )
         sidecar_menu.setToolTipsVisible(True)
         sidecar_menu.addAction(self._new_recording_action)
+        self._olympus_action = action(
+            "Find Olympus split recordings…", self.find_olympus_splits
+        )
+        self._olympus_action.setVisible(_olympus.api is not None)
+        sidecar_menu.addAction(self._olympus_action)
         sidecar_menu.addSeparator()
         self._save_action = action(
             "&Save", self.editor.save, QKeySequence.StandardKey.Save
@@ -383,7 +390,9 @@ class ExplorerWindow(QMainWindow):
             _EDITOR_TAB, "Sidecar *" if self.editor.dirty else "Sidecar"
         )
         self._reload_action.setEnabled(self.root is not None)
-        self._new_recording_action.setEnabled(bool(self.selected_sources()))
+        selected = bool(self.selected_sources())
+        self._new_recording_action.setEnabled(selected)
+        self._olympus_action.setEnabled(selected)
 
     # --- the folder -----------------------------------------------------
 
@@ -683,6 +692,7 @@ class ExplorerWindow(QMainWindow):
         menu = QMenu(self.tree)
         menu.setToolTipsVisible(True)
         menu.addAction(self._new_recording_action)
+        menu.addAction(self._olympus_action)
         menu.exec(self.tree.viewport().mapToGlobal(position))
 
     def new_recording(self) -> bool:
@@ -717,14 +727,28 @@ class ExplorerWindow(QMainWindow):
                 return False
         if not self.editor.confirm_discard():
             return False
-        self.editor.start_draft(segments=arrange_files(files))
+        return self._start_recording(arrange_files(files))
+
+    def find_olympus_splits(self) -> bool:
+        """Review likely LS-5 splits without changing the general arrangement rule."""
+        sources = self.selected_sources()
+        if not sources:
+            return False
+        files = _olympus.choose_split(self, sources)
+        if not files or not self.editor.confirm_discard():
+            return False
+        return self._start_recording([[path] for path in files])
+
+    def _start_recording(self, arrangement: Sequence[Sequence[Path]]) -> bool:
+        self.editor.start_draft(segments=arrangement)
         self._arranged = True
         self._editor_for = self._selection  # not to be filled again
         self._editor_stack.setCurrentIndex(1)
         self.tabs.setCurrentIndex(_EDITOR_TAB)
-        segments = len(self.editor.segments)
+        segments = len(arrangement)
+        count = sum(map(len, arrangement))
         self.statusBar().showMessage(
-            f"{len(files)} files in {segments} segment{'' if segments == 1 else 's'}"
+            f"{count} files in {segments} segment{'' if segments == 1 else 's'}"
             "; not saved yet"
         )
         self._sync()

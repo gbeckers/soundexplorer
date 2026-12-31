@@ -44,7 +44,7 @@ from sound import (
     write_raven_selections,
 )
 
-from . import _annotation_ui
+from . import _annotation_ui, _olympus
 from ._exports import choose_export
 from ._navigation import Selection, playback_page
 from ._player import Feed, Player
@@ -258,6 +258,10 @@ class BrowserPanel(QStackedWidget):
         )
         self.annotate_action.triggered.connect(self.choose_annotation)
         self.annotate_action.setEnabled(False)
+        self.olympus_action = QAction("Import Olympus index marks…", self)
+        self.olympus_action.setVisible(_olympus.api is not None)
+        self.olympus_action.triggered.connect(self.import_olympus_marks)
+        self.olympus_action.setEnabled(False)
         self.raven_action = QAction("Export annotations for &Raven…", self)
         self.raven_action.setToolTip(
             "Write the annotations as a selection table, in seconds and "
@@ -355,6 +359,12 @@ class BrowserPanel(QStackedWidget):
             and self.view.selection is not None
             and self.annotations_file is not None
             and not self.annotations_error
+        )
+        self.olympus_action.setEnabled(
+            self.sound is not None
+            and self.annotations_file is not None
+            and not self.annotations_error
+            and not self.external_annotations
         )
         self.raven_action.setEnabled(
             self.annotations_file is not None
@@ -643,9 +653,27 @@ class BrowserPanel(QStackedWidget):
             Annotation.of(self.sound, frame, label=label, note=note)
         )
 
+    def import_olympus_marks(self) -> bool:
+        """Review and append new recorder marks as one undoable edit."""
+        sound, target = self.sound, self.annotations_file
+        if sound is None or target is None or not self.olympus_action.isEnabled():
+            return False
+        document = self.annotation_document
+        marks = _olympus.choose_marks(self, sound, self.annotations, target)
+        if (
+            not marks
+            or self.sound is not sound
+            or self.annotation_document is not document
+        ):
+            return False
+        return self._insert_annotations(marks)
+
     def _insert_annotation(self, annotation: Annotation) -> bool:
+        return self._insert_annotations([annotation])
+
+    def _insert_annotations(self, additions: Sequence[Annotation]) -> bool:
         kept = sorted(
-            [*self.annotations, annotation],
+            [*self.annotations, *additions],
             key=lambda a: (a.start, a.start if a.stop is None else a.stop),
         )
         return self.store_annotations(kept)

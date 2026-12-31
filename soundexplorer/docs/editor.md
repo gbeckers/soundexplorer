@@ -167,6 +167,20 @@ changes how the recording is read. Several microphones are separated with
 commas. Latitude and longitude are in degrees, north and east positive, and
 elevation is in metres.
 
+In **Location**, use **Paste coordinates** or paste a pair into either
+coordinate field to fill both. For example, copy `9°56'43.35"N 83°41'27.25"W`
+from a map. The editor displays `9.945375` and `-83.69090277777778` and
+saves those decimal degrees in the sidecar. A failed paste leaves the
+existing coordinates in place.
+
+You can also enter one value per field. Press Enter or leave the field
+to convert degrees and decimal minutes (`9°56.7225′N`) or degrees, minutes
+and seconds (`9 56 43.35 N`). Hemisphere letters can precede or follow
+the angle. Without letters, give latitude first and longitude second,
+as in `9.945375, -83.690903`. With decimal commas, use a semicolon
+between the coordinates (`9,945375; -83,690903`). In an individual field,
+`9,5` means 9.5 degrees.
+
 When you save a selection as a new audio file from the browser, this
 description goes into that file.
 

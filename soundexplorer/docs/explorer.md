@@ -114,6 +114,26 @@ time stay separate. Use **Stack as channels** for simultaneous recordings
 that the editor kept apart. Older versions of `sound` can also stack stereo
 files with repeated timestamps.
 
+### Find split recordings from an Olympus LS-5
+
+Select the WAV files or their folder. Leave any existing `.sound.yaml`
+files out of the selection. Choose **Sidecar ▸ Find Olympus split recordings…**
+or use the file list's right-click menu. This command requires a version
+of `sound` with `sound.olympus`. If there are several likely takes, choose
+one. Review the recorder clock, audio duration and file list before opening
+an unsaved draft. Edit the draft and save it as usual.
+
+The search looks for matching start and end timestamps within one folder,
+consecutive embedded file numbers and compatible stereo PCM formats.
+Except for the last file, segments must have equal lengths and be within
+1 MiB below the 2 GiB audio limit. Renaming files does not change their
+embedded order. The search omits single files and ambiguous groups.
+It cannot tell whether the selection is missing the beginning or end.
+
+The suggested segments follow one another without gaps. Check dates against
+your notes. A difference between elapsed clock time and audio duration can
+include pauses and does not establish a sample rate correction.
+
 ### Check the arrangement
 
 | What the recorder did | What to check in the Sidecar tab |

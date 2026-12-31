@@ -1933,6 +1933,7 @@ def test_options_are_taken_out_of_the_command(app):
     assert not hasattr(window.panel, "annotator")
     assert [a.text() for a in window.annotate_menu.actions() if a.text()] == [
         "&Annotate selection…",
+        "Import Olympus index marks…",
         "Export annotations for &Raven…",
         "&Undo",
         "&Redo",
