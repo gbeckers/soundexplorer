@@ -101,9 +101,16 @@ def test_simple_view_gives_extra_width_to_filenames(app, folder):
         tree = window.tree
         app.processEvents()
         name, size = tree.columnWidth(0), tree.columnWidth(1)
-        window.centralWidget().setSizes([500, 1000])
+        width = tree.viewport().width()
+        splitter = window.centralWidget()
+        left, right = splitter.sizes()
+        # Provide room even if the right panel is already at its minimum.
+        window.resize(window.width() + 160, window.height())
+        splitter.setSizes([left + 160, right])
         app.processEvents()
-        assert tree.columnWidth(0) > name
+        extra = tree.viewport().width() - width
+        assert extra > 0
+        assert tree.columnWidth(0) == name + extra
         assert tree.columnWidth(1) == size
         assert tree.columnWidth(0) + size == tree.viewport().width()
 
@@ -115,6 +122,30 @@ def test_simple_view_gives_extra_width_to_filenames(app, folder):
         assert tree.columnWidth(1) == size
         window.details_action.setChecked(True)
         assert tree.columnWidth(0) == 275
+    finally:
+        window.close()
+
+
+def test_long_folder_path_wraps_when_panel_narrows(app, folder):
+    window = ExplorerWindow(folder)
+    try:
+        # Exercise Windows-style paths without depending on filesystem path limits.
+        path = "C:\\Users\\runneradmin\\" + "recordings_" * 14 + "\\trip"
+        label = window.location
+        label.setPlainText(path)
+        window.show()
+        app.processEvents()
+        splitter = window.centralWidget()
+        left, right = splitter.sizes()
+        height = label.height()
+        splitter.setSizes([left // 2, right + left // 2])
+        app.processEvents()
+        assert splitter.sizes()[0] < left
+        assert label.height() > height
+        assert label.horizontalScrollBar().maximum() == 0
+        assert label.verticalScrollBar().maximum() == 0
+        label.selectAll()
+        assert label.textCursor().selectedText() == path
     finally:
         window.close()
 

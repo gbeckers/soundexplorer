@@ -22,6 +22,7 @@ from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
+from math import ceil
 from pathlib import Path
 from threading import Event
 
@@ -30,6 +31,7 @@ from PySide6.QtCore import (
     QObject,
     QSettings,
     QSignalBlocker,
+    QSize,
     Qt,
     QThreadPool,
     QTimer,
@@ -44,11 +46,13 @@ from PySide6.QtGui import (
     QDragEnterEvent,
     QDropEvent,
     QKeySequence,
+    QTextOption,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QFileDialog,
+    QFrame,
     QHeaderView,
     QLabel,
     QMainWindow,
@@ -58,6 +62,7 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QStyle,
     QTabWidget,
+    QTextEdit,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -169,6 +174,33 @@ class _FileReader(QObject):
             self.finished.emit(cancelled, result)
 
 
+class _FolderPath(QTextEdit):
+    """A selectable path that can wrap even inside a single long filename."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setReadOnly(True)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.viewport().setAutoFillBackground(False)
+        self.document().setDocumentMargin(0)
+        self.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.document().documentLayout().documentSizeChanged.connect(
+            self.updateGeometry
+        )
+
+    def sizeHint(self) -> QSize:
+        # Give spare vertical space to the tree after laying out the path.
+        return QSize(super().sizeHint().width(), ceil(self.document().size().height()))
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, self.fontMetrics().height())
+
+    def text(self) -> str:
+        return self.toPlainText()
+
+
 class ExplorerWindow(QMainWindow):
     """Main window: a folder tree, and tabs acting on what is selected in it."""
 
@@ -239,11 +271,7 @@ class ExplorerWindow(QMainWindow):
     # --- building the window --------------------------------------------
 
     def _build_tree_panel(self) -> QWidget:
-        self.location = QLabel()
-        self.location.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
-        )
-        self.location.setWordWrap(True)
+        self.location = _FolderPath()
 
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(list(_COLUMNS))
@@ -424,10 +452,10 @@ class ExplorerWindow(QMainWindow):
 
     def _show_root(self) -> None:
         if self.root is None:
-            self.location.setText(_NO_FOLDER)
+            self.location.setPlainText(_NO_FOLDER)
             self.setWindowTitle(self.program_name)
         else:
-            self.location.setText(str(self.root))
+            self.location.setPlainText(str(self.root))
             self.setWindowTitle(f"{self.root.name or self.root} — {self.program_name}")
 
     def _saved(self, path: Path) -> None:
